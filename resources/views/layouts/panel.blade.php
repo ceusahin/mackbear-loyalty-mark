@@ -4,19 +4,24 @@
 <div class="panel-shell">
     <aside class="sidebar" id="sidebar">
         <a class="sidebar-logo" href="{{ route('panel.dashboard') }}"><img src="{{ asset('assets/brand/mackbear-logo.png') }}?v=2" alt="Mackbear Coffee Co."></a>
-        <div class="sidebar-label">{{ auth()->user()->isAdmin() ? 'KURUMSAL YÖNETİM' : 'ŞUBE YÖNETİMİ' }}</div>
+        <div class="sidebar-label">{{ auth()->user()->isMainAdmin() ? 'KURUMSAL YÖNETİM' : 'ŞUBE YÖNETİMİ' }}</div>
         <nav aria-label="Yönetim menüsü">
+            @unless(request()->attributes->get('initial_database_setup'))
             <a href="{{ route('panel.dashboard') }}" class="{{ request()->routeIs('panel.dashboard') ? 'active' : '' }}"><x-icon name="grid" /> Genel bakış</a>
             <a href="{{ route('panel.transactions') }}" class="{{ request()->routeIs('panel.transactions') ? 'active' : '' }}"><x-icon name="list" /> İşlem geçmişi</a>
-            <a href="{{ route('panel.branches') }}" class="{{ request()->routeIs('panel.branches*') ? 'active' : '' }}"><x-icon name="store" /> Şubeler ve QR kodlar</a>
             @if (auth()->user()->isAdmin())
+                <a href="{{ route('panel.branches') }}" class="{{ request()->routeIs('panel.branches*') ? 'active' : '' }}"><x-icon name="store" /> Şubeler ve QR kodlar</a>
                 <a href="{{ route('panel.customers') }}" class="{{ request()->routeIs('panel.customers') ? 'active' : '' }}"><x-icon name="users" /> Müşteriler</a>
                 <a href="{{ route('panel.staff') }}" class="{{ request()->routeIs('panel.staff') ? 'active' : '' }}"><x-icon name="shield" /> Çalışanlar</a>
                 <a href="{{ route('panel.settings') }}" class="{{ request()->routeIs('panel.settings') ? 'active' : '' }}"><x-icon name="settings" /> Sadakat ayarları</a>
             @endif
+            @endunless
+            @if (auth()->user()->isMainAdmin())
+                <a href="{{ route('panel.database-migration') }}" class="{{ request()->routeIs('panel.database-migration*') ? 'active' : '' }}"><x-icon name="download" /> Database Migration</a>
+            @endif
         </nav>
         <div class="sidebar-bottom">
-            <div class="sidebar-user"><span class="avatar">{{ auth()->user()->initials() }}</span><div><strong>{{ auth()->user()->name }}</strong><small>{{ auth()->user()->isAdmin() ? 'Genel yönetici' : auth()->user()->branch?->name.' kasiyeri' }}</small></div></div>
+            <div class="sidebar-user"><span class="avatar">{{ auth()->user()->initials() }}</span><div><strong>{{ auth()->user()->name }}</strong><small>{{ auth()->user()->isMainAdmin() ? 'Ana yönetici' : auth()->user()->branch?->name.' '.(auth()->user()->isAdmin() ? 'yöneticisi' : 'kasiyeri') }}</small></div></div>
             <a href="{{ route('panel.profile') }}"><x-icon name="user" /> Profil ayarları</a>
             <form method="POST" action="{{ route('logout') }}">@csrf<button type="submit"><x-icon name="logout" /> Çıkış yap</button></form>
         </div>
@@ -26,17 +31,39 @@
         <header class="panel-topbar">
             <div class="topbar-left">
                 <button type="button" class="icon-button menu-button" id="menu-button" aria-label="Menüyü aç" aria-controls="sidebar"><x-icon name="menu" /></button>
-                <span class="topbar-location"><x-icon name="store" /> {{ auth()->user()->isAdmin() ? 'Mackbear · Tüm şubeler' : 'Mackbear · '.auth()->user()->branch?->name }}</span>
+                <span class="topbar-location"><x-icon name="store" /> Mackbear · {{ auth()->user()->isMainAdmin() ? 'Tüm şubeler' : auth()->user()->branch?->name }}</span>
             </div>
             <div class="topbar-right">
                 <span class="connection" id="connection"><i></i><span>Bağlanıyor</span></span>
                 <button type="button" class="icon-button notification-button" id="pending-button" aria-label="Bekleyen istekleri göster"><x-icon name="bell" /><b id="pending-badge" hidden>0</b></button>
             </div>
         </header>
-        <main class="panel-main">
+        <main class="panel-main" id="panel-main">
             @include('partials.alerts')
             @yield('panel')
         </main>
+        <template id="panel-skeleton">
+            <div class="panel-skeleton" aria-hidden="true">
+                <div class="skeleton-heading">
+                    <span class="skeleton-line skeleton-kicker"></span>
+                    <span class="skeleton-line skeleton-title"></span>
+                    <span class="skeleton-line skeleton-copy"></span>
+                </div>
+                <div class="skeleton-stats">
+                    <span class="skeleton-card"></span>
+                    <span class="skeleton-card"></span>
+                    <span class="skeleton-card"></span>
+                    <span class="skeleton-card"></span>
+                </div>
+                <div class="skeleton-panel">
+                    <span class="skeleton-line skeleton-copy"></span>
+                    <span class="skeleton-row"></span>
+                    <span class="skeleton-row"></span>
+                    <span class="skeleton-row"></span>
+                    <span class="skeleton-row"></span>
+                </div>
+            </div>
+        </template>
     </div>
 </div>
 
@@ -75,5 +102,8 @@ window.PanelConfig = {{ \Illuminate\Support\Js::from([
     'dashboard' => request()->routeIs('panel.dashboard'),
 ]) }};
 </script>
-<script src="{{ asset('assets/js/panel.js') }}?v=4" defer></script>
+<script src="{{ asset('assets/vendor/qrcode.js') }}" defer></script>
+<script src="{{ asset('assets/js/qr.js') }}?v=2" defer></script>
+<script src="{{ asset('assets/js/panel.js') }}?v=7" defer></script>
+<script src="{{ asset('assets/js/panel-nav.js') }}?v=1" defer></script>
 @endpush

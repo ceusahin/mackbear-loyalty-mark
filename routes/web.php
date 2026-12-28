@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CustomerController;
+use App\Http\Controllers\DatabaseMigrationController;
 use App\Http\Controllers\PanelController;
 use App\Http\Controllers\ProfileController;
 use Illuminate\Support\Facades\Route;
@@ -25,6 +26,8 @@ Route::get('/manifest.webmanifest', function () {
         'start_url' => url('/'),
         'scope' => rtrim(url('/'), '/').'/',
         'display' => 'standalone',
+        'display_override' => ['standalone'],
+        'prefer_related_applications' => false,
         'orientation' => 'any',
         'background_color' => '#f8f0e5',
         'theme_color' => '#e8dfd0',
@@ -35,13 +38,17 @@ Route::get('/manifest.webmanifest', function () {
     ], 200, ['Content-Type' => 'application/manifest+json'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 })->name('manifest');
 
+Route::get('/panel/database-migration', [DatabaseMigrationController::class, 'index'])->name('panel.database-migration');
+
 Route::middleware('auth')->group(function () {
+    Route::post('/panel/database-migration', [DatabaseMigrationController::class, 'run'])->middleware(['role:admin', 'throttle:10,1'])->name('panel.database-migration.run');
     Route::post('/cikis', [AuthController::class, 'logout'])->name('logout');
 
     Route::middleware('role:customer')->group(function () {
         Route::get('/damgalarim', [CustomerController::class, 'stamps'])->name('customer.stamps');
         Route::get('/damgalarim/gecmis', [CustomerController::class, 'history'])->name('customer.history');
         Route::get('/profil', [ProfileController::class, 'show'])->name('customer.profile');
+        Route::post('/profil/varsayilan-sube', [ProfileController::class, 'updateDefaultBranch'])->name('customer.profile.default-branch');
 
         Route::prefix('api/customer')->group(function () {
             Route::get('/state', [CustomerController::class, 'state'])->name('customer.state');
@@ -61,11 +68,11 @@ Route::middleware('auth')->group(function () {
         Route::get('/profil', [ProfileController::class, 'show'])->name('panel.profile');
         Route::get('/islemler', [PanelController::class, 'transactions'])->name('panel.transactions');
         Route::get('/islemler/csv', [PanelController::class, 'export'])->name('panel.export');
-        Route::get('/subeler', [PanelController::class, 'branches'])->name('panel.branches');
-        Route::get('/subeler/{id}/yazdir', [PanelController::class, 'printBranch'])->whereNumber('id')->name('panel.branches.print');
 
         Route::middleware('role:admin')->group(function () {
             Route::post('/islemler/{id}/geri-al', [PanelController::class, 'reverse'])->whereNumber('id')->name('panel.reverse');
+            Route::get('/subeler', [PanelController::class, 'branches'])->name('panel.branches');
+            Route::get('/subeler/{id}/yazdir', [PanelController::class, 'printBranch'])->whereNumber('id')->name('panel.branches.print');
             Route::post('/subeler', [PanelController::class, 'saveBranch'])->name('panel.branches.store');
             Route::post('/subeler/{id}', [PanelController::class, 'saveBranch'])->whereNumber('id')->name('panel.branches.update');
             Route::post('/subeler/{id}/qr-yenile', [PanelController::class, 'regenerateQr'])->whereNumber('id')->name('panel.branches.qr');
@@ -73,7 +80,9 @@ Route::middleware('auth')->group(function () {
             Route::post('/calisanlar', [PanelController::class, 'saveStaff'])->name('panel.staff.store');
             Route::post('/calisanlar/{id}', [PanelController::class, 'saveStaff'])->whereNumber('id')->name('panel.staff.update');
             Route::get('/musteriler', [PanelController::class, 'customers'])->name('panel.customers');
+            Route::post('/musteriler/ekle', [PanelController::class, 'addCustomerToBranch'])->middleware('throttle:20,1')->name('panel.customers.attach');
             Route::post('/musteriler/{id}', [PanelController::class, 'updateCustomer'])->whereNumber('id')->name('panel.customers.update');
+            Route::post('/musteriler/{id}/damga', [PanelController::class, 'adjustCustomerStamps'])->whereNumber('id')->name('panel.customers.stamps');
             Route::get('/ayarlar', [PanelController::class, 'settings'])->name('panel.settings');
             Route::post('/ayarlar', [PanelController::class, 'saveSettings'])->name('panel.settings.save');
         });

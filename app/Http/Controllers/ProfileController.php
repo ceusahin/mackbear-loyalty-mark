@@ -2,18 +2,48 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Branch;
+use App\Models\LoyaltyTransaction;
 use App\Services\PersistentLogin;
 use App\Support\AccountInput;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 
 class ProfileController extends Controller
 {
     public function show(Request $request)
     {
-        return view($request->user()->isStaff() ? 'panel.profile' : 'customer.profile');
+        $user = $request->user();
+        if ($user->isStaff()) {
+            return view('panel.profile');
+        }
+
+        return view('customer.profile', [
+            'totalStamps' => (int) LoyaltyTransaction::where('user_id', $user->id)
+                ->where('type', 'stamp')->whereDoesntHave('reversal')->sum('amount'),
+            'totalRewards' => LoyaltyTransaction::where('user_id', $user->id)
+                ->where('type', 'reward')->whereDoesntHave('reversal')->count(),
+            'availableBranches' => Branch::where('is_active', true)->orderBy('id')->get(),
+            'defaultBranch' => CustomerController::displayBranch($request),
+        ]);
+    }
+
+    public function updateDefaultBranch(Request $request): RedirectResponse
+    {
+        abort_unless($request->user()->role === 'customer', 403);
+
+        $data = $request->validate([
+            'default_branch_id' => ['required', 'integer', Rule::exists('branches', 'id')->where('is_active', true)],
+        ]);
+
+        $user = $request->user();
+        $user->default_branch_id = (int) $data['default_branch_id'];
+        $user->save();
+
+        return redirect()->route('customer.profile')->with('success', 'Varsayılan şuben güncellendi.');
     }
 
     public function update(Request $request)
@@ -27,7 +57,7 @@ class ProfileController extends Controller
             'last_name' => $data['last_name'],
             'name' => $data['first_name'].' '.$data['last_name'],
             'username' => $data['username'],
-            'phone' => $data['phone'] ?? null,
+            'email' => $data['email'] ?? null,
         ]);
 
         return back()->with('success', 'Profil bilgileriniz güncellendi.');

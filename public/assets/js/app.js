@@ -1,6 +1,7 @@
 (() => {
   const config = window.Mackbear || {};
-  const standalone = () => window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  const displayModes = ['standalone', 'fullscreen', 'minimal-ui', 'window-controls-overlay'];
+  const standalone = () => displayModes.some(mode => window.matchMedia('(display-mode: ' + mode + ')').matches) || window.navigator.standalone === true;
   let deferredInstall = null;
   let toastTimer;
 
@@ -79,7 +80,32 @@
     persistPwa();
   });
 
+  function syncDisplayMode() {
+    const isApp = standalone();
+    document.documentElement.classList.toggle('pwa-app', isApp);
+    if (isApp) {
+      hideInstall();
+      const dialog = document.getElementById('install-dialog');
+      if (dialog?.open) {
+        dialog.close();
+      }
+    }
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
+    syncDisplayMode();
+    window.addEventListener('pageshow', syncDisplayMode);
+    displayModes.forEach(mode => {
+      const media = window.matchMedia('(display-mode: ' + mode + ')');
+      media.addEventListener?.('change', () => {
+        syncDisplayMode();
+        if (!standalone()) {
+          document.querySelectorAll('[data-install]').forEach(el => { el.hidden = false; });
+        }
+        persistPwa();
+      });
+    });
+
     document.querySelectorAll('[data-pwa]').forEach(input => {
       input.value = standalone() ? '1' : '0';
     });
@@ -106,12 +132,58 @@
       });
     });
 
-    document.querySelectorAll('[data-close]').forEach(button => {
-      button.addEventListener('click', () => button.closest('dialog')?.close());
+    document.addEventListener('click', event => {
+      const button = event.target.closest('[data-close]');
+      if (button) button.closest('dialog')?.close();
+    });
+
+    document.addEventListener('click', async event => {
+      const link = event.target.closest('[data-pwa-privacy]');
+      if (!link || !standalone() || event.defaultPrevented || event.button !== 0 ||
+          event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      try {
+        const response = await fetch(link.href, { credentials: 'same-origin' });
+        if (!response.ok) {
+          throw new Error('Privacy page unavailable');
+        }
+        const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const content = page.querySelector('.privacy-page');
+        if (!content) {
+          throw new Error('Privacy content unavailable');
+        }
+        if (document.querySelector('.pwa-content-dialog[open]')) {
+          return;
+        }
+        document.querySelector('.pwa-content-dialog')?.remove();
+        content.querySelectorAll('a').forEach(anchor => anchor.remove());
+        const dialog = document.createElement('dialog');
+        dialog.className = 'modal pwa-content-dialog';
+        dialog.setAttribute('aria-label', link.textContent.trim());
+        const close = document.querySelector('#install-dialog [data-close]').cloneNode(true);
+        close.setAttribute('aria-label', 'Kapat');
+        dialog.append(close, document.importNode(content, true));
+        close.addEventListener('click', () => {
+          dialog.close();
+          dialog.remove();
+        });
+        dialog.addEventListener('close', () => dialog.remove());
+        document.body.append(dialog);
+        dialog.showModal();
+      } catch (_) {
+        location.assign(link.href);
+      }
     });
 
     document.querySelectorAll('[data-install]').forEach(button => {
       button.addEventListener('click', async () => {
+        if (standalone()) {
+          hideInstall();
+          return;
+        }
         if (deferredInstall) {
           deferredInstall.prompt();
           await deferredInstall.userChoice;
@@ -129,14 +201,14 @@
       });
     });
 
-    document.querySelectorAll('form[data-confirm]').forEach(form => {
-      form.addEventListener('submit', event => {
-        if (!window.confirm(form.dataset.confirm)) event.preventDefault();
-      });
+    document.addEventListener('submit', event => {
+      const form = event.target.closest('form[data-confirm]');
+      if (form && !window.confirm(form.dataset.confirm)) event.preventDefault();
     });
 
-    document.querySelectorAll('[data-autosubmit]').forEach(el => {
-      el.addEventListener('change', () => el.form.submit());
+    document.addEventListener('change', event => {
+      const el = event.target.closest('[data-autosubmit]');
+      if (el?.form) el.form.submit();
     });
 
     if ('serviceWorker' in navigator && window.isSecureContext) {

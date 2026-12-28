@@ -6,7 +6,7 @@
 <h1>KVKK Aydınlatma Metni</h1>
 <p>Bu metin, 6698 sayılı Kişisel Verilerin Korunması Kanunu kapsamında Mackbear Coffee Co. sadakat programında işlenen kişisel veriler hakkında bilgilendirme sağlar.</p>
 <h2>İşlenen veriler</h2>
-<p>Adınız, soyadınız, kullanıcı adınız, isteğe bağlı olarak paylaştığınız telefon numaranız, damga ve ödül işlemleriniz ile oturum güvenliği için gerekli teknik kayıtlar işlenir.</p>
+<p>Adınız, soyadınız, kullanıcı adınız, isteğe bağlı olarak paylaştığınız e-posta adresiniz, damga ve ödül işlemleriniz ile oturum güvenliği için gerekli teknik kayıtlar işlenir.</p>
 <h2>İşleme amaçları</h2>
 <p>Verileriniz sadakat hesabınızı oluşturmak, şubelerdeki damga ve ödül işlemlerini yürütmek, hatalı işlemleri incelemek ve hesabınızın güvenliğini sağlamak amacıyla kullanılır.</p>
 <h2>Verilere erişim</h2>

@@ -188,30 +188,35 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  $('manual-request-button')?.addEventListener('click', async () => {
-    if (currentRequest) {
-      if (!requestDialog.open) requestDialog.showModal();
-      return;
-    }
-    if (submitting) return;
-    const button = $('manual-request-button');
-    submitting = true;
-    button.disabled = true;
-    showError('manual-request-error', '');
-    try {
-      const result = await api(cfg.testRequest, {
-        method: 'POST',
-        body: { branch_id: Number($('manual-request-branch').value) },
-      });
-      revision++;
-      showRequest(result.request);
-      poll();
-    } catch (error) {
-      showError('manual-request-error', error.message);
-    } finally {
-      submitting = false;
-      button.disabled = false;
-    }
+  [
+    { button: 'manual-request-button', error: 'manual-request-error', type: 'stamp', branch: () => Number($('manual-request-branch').value) },
+    { button: 'manual-reward-button', error: 'manual-reward-error', type: 'reward', branch: () => Number(state?.branch_id) },
+  ].forEach(test => {
+    $(test.button)?.addEventListener('click', async () => {
+      if (currentRequest) {
+        if (!requestDialog.open) requestDialog.showModal();
+        return;
+      }
+      if (submitting) return;
+      const button = $(test.button);
+      submitting = true;
+      button.disabled = true;
+      showError(test.error, '');
+      try {
+        const result = await api(cfg.testRequest, {
+          method: 'POST',
+          body: { branch_id: test.branch(), type: test.type },
+        });
+        revision++;
+        showRequest(result.request);
+        poll();
+      } catch (error) {
+        showError(test.error, error.message);
+      } finally {
+        submitting = false;
+        button.disabled = false;
+      }
+    });
   });
 
   function updateTimer() {
@@ -304,6 +309,9 @@ document.addEventListener('DOMContentLoaded', () => {
     state = next;
 
     if ($('stamp-grid')) {
+      if ($('card-branch') && next.branch_name) {
+        $('card-branch').textContent = next.branch_name.toLocaleUpperCase('tr-TR') + ' ŞUBESİ';
+      }
       $('stamp-count').textContent = next.stamps;
       $('stamp-goal').textContent = `/ ${next.goal} damga`;
       const grid = $('stamp-grid');
@@ -328,6 +336,9 @@ document.addEventListener('DOMContentLoaded', () => {
       $('reward-name').textContent = next.reward_name;
       $('reward-goal').textContent = next.goal;
       $('redeem-button').hidden = next.stamps < next.goal;
+      if ($('manual-reward-button')) {
+        $('manual-reward-button').hidden = next.stamps < next.goal;
+      }
       $('total-stamps').textContent = next.total_stamps;
       $('total-rewards').textContent = next.total_rewards;
 

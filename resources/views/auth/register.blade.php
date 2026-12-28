@@ -5,7 +5,7 @@
         $initialStep = 0;
         if ($errors->hasAny(['first_name', 'last_name'])) {
             $initialStep = 0;
-        } elseif ($errors->hasAny(['username', 'phone'])) {
+        } elseif ($errors->hasAny(['username', 'email'])) {
             $initialStep = 1;
         } elseif ($errors->any()) {
             $initialStep = 2;
@@ -45,14 +45,14 @@
                 <fieldset class="register-step" data-title="Hesap bilgileri">
                     <legend>Hesap bilgilerini belirle</legend>
                     <label class="field"><span>Kullanıcı adı</span><input name="username" value="{{ old('username') }}" autocomplete="username" autocapitalize="none" spellcheck="false" pattern="[a-zA-Z][a-zA-Z0-9_.]{2,29}" minlength="3" maxlength="30" placeholder="ornek.kullanici" required><small>Harfle başlayan 3–30 karakter; harf, rakam, nokta veya alt çizgi.</small></label>
-                    <label class="field"><span>Telefon <em>(isteğe bağlı)</em></span><input type="tel" name="phone" value="{{ old('phone') }}" autocomplete="tel" placeholder="05XX XXX XX XX"></label>
+                    <label class="field"><span>E-posta <em>(isteğe bağlı)</em></span><input type="email" name="email" value="{{ old('email') }}" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="255" placeholder="ad@ornek.com"></label>
                 </fieldset>
 
                 <fieldset class="register-step" data-title="Şifre ve onay">
                     <legend>Şifreni oluştur</legend>
                     <label class="field"><span>Şifre</span><input type="password" name="password" autocomplete="new-password" minlength="8" maxlength="72" required><small>En az 8 karakter.</small></label>
                     <label class="field"><span>Şifre tekrar</span><input type="password" name="password_confirmation" autocomplete="new-password" minlength="8" maxlength="72" required></label>
-                    <label class="check-row"><input type="checkbox" name="privacy" value="1" required @checked(old('privacy'))><span><a href="{{ route('privacy') }}" target="_blank" rel="noopener">KVKK Aydınlatma Metni</a>'ni okudum.</span></label>
+                    <label class="check-row"><input type="checkbox" name="privacy" value="1" required @checked(old('privacy'))><span><a href="{{ route('privacy') }}" target="_blank" rel="noopener" data-pwa-privacy>KVKK Aydınlatma Metni</a>'ni okudum.</span></label>
                     <label class="check-row"><input type="checkbox" name="remember" value="1" data-remember @checked(old('remember', true))><span>Beni hatırla</span></label>
                 </fieldset>
             </div>

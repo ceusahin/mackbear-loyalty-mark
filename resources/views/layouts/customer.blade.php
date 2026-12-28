@@ -76,5 +76,5 @@ window.CustomerConfig = {{ \Illuminate\Support\Js::from([
     'initial' => $initial ?? null,
 ]) }};
 </script>
-<script src="{{ asset('assets/js/customer.js') }}?v=8" defer></script>
+<script src="{{ asset('assets/js/customer.js') }}?v=11" defer></script>
 @endpush

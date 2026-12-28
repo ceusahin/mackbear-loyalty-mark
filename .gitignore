@@ -1,8 +1,8 @@
 *.log
 .DS_Store
 .env
-.env.backup
-.env.production
+.env.*
+!.env.example
 .phpactor.json
 .phpunit.result.cache
 /.codex
@@ -29,3 +29,5 @@ Thumbs.db
 /dist
 /storage/install-key.txt
 /storage/install.lock
+/storage/initial-admin.json
+/storage/framework/database-migration.lock

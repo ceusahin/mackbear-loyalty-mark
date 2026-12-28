@@ -10,7 +10,16 @@
     @endif
 
     <h2 class="auth-title">{{ $staff ? 'Çalışan girişi' : 'Tekrar hoş geldin.' }}</h2>
-    <p class="auth-subtitle">{{ $staff ? 'Kasa ve yönetim paneline çalışan hesabınla giriş yap.' : 'Dijital sadakat kartına ulaşmak için giriş yap.' }}</p>
+    <p class="auth-subtitle">
+        @if(request()->attributes->get('initial_database_setup'))
+            İlk kurulum için ana yönetici hesabınızla giriş yapın. Veritabanı ve başlangıç hesapları giriş yaptığınızda otomatik oluşturulur.
+        @else
+            {{ $staff ? 'Kasiyer veya yönetici hesabınla giriş yap. Yetkiler hesaba göre ayrılır.' : 'Dijital sadakat kartına ulaşmak için giriş yap.' }}
+        @endif
+    </p>
+    @if(request()->attributes->get('initial_database_setup') && ! \App\Services\InitialAdmin::credentials())
+        <div class="alert error" role="alert">Genel yönetici hesabı henüz tanımlanmamış. Sunucudaki .env dosyasına ADMIN_USERNAME ve ADMIN_PASSWORD değerlerini ekleyin.</div>
+    @endif
 
     @include('partials.alerts')
 
@@ -18,7 +27,7 @@
         @csrf
         <input type="hidden" name="pwa" value="0" data-pwa>
         <label class="field">
-            <span>Kullanıcı adı veya telefon</span>
+            <span>Kullanıcı adı veya e-posta</span>
             <input name="login" value="{{ old('login') }}" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Kullanıcı adını gir" required autofocus>
         </label>
         <label class="field">

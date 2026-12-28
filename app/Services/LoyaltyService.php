@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AuditLog;
 use App\Models\Branch;
+use App\Models\BranchStamp;
 use App\Models\LoyaltyRequest;
 use App\Models\LoyaltySetting;
 use App\Models\LoyaltyTransaction;
@@ -87,6 +88,7 @@ class LoyaltyService
             $this->expireLocked();
             $customer = User::whereKey($customer->id)->lockForUpdate()->firstOrFail();
             $branch = Branch::findOrFail($branch->id);
+            $settings = $branch->loyaltySettings($settings);
 
             if (! $customer->is_active || $customer->role !== 'customer') {
                 $this->fail('Bu hesapla damga işlemi yapılamıyor.');
@@ -103,12 +105,15 @@ class LoyaltyService
                 $this->fail('Zaten onay bekleyen bir isteğiniz var. Önce o isteği tamamlayın veya iptal edin.');
             }
 
+            $balance = BranchStamp::balance($customer->id, $branch->id);
+
             if ($type === 'stamp') {
-                if ($customer->stamps >= $settings->stamp_goal) {
+                if ($balance >= $settings->stamp_goal) {
                     $this->fail('Damga kartınız dolu. Yeni damga almadan önce ödülünüzü kullanabilirsiniz.');
                 }
                 if ($settings->cooldown_seconds > 0) {
                     $last = LoyaltyTransaction::where('user_id', $customer->id)
+                        ->where('branch_id', $branch->id)
                         ->where('type', 'stamp')
                         ->whereDoesntHave('reversal')
                         ->latest('id')->first();
@@ -121,7 +126,7 @@ class LoyaltyService
                     }
                 }
             } elseif ($type === 'reward') {
-                if ($customer->stamps < $settings->stamp_goal) {
+                if ($balance < $settings->stamp_goal) {
                     $this->fail('Ödül kullanmak için yeterli damganız yok.');
                 }
             } else {
@@ -129,6 +134,7 @@ class LoyaltyService
             }
 
             LoyaltyRequest::where('user_id', $customer->id)->whereNull('seen_at')->update(['seen_at' => now()]);
+            BranchStamp::attach($customer->id, $branch->id);
 
             return LoyaltyRequest::create([
                 'user_id' => $customer->id,
@@ -146,11 +152,24 @@ class LoyaltyService
     public function authorizeStaff(User $staff, int $branchId): void
     {
         abort_unless(
-            $staff->is_active && ($staff->isAdmin()
-                || ($staff->role === 'cashier' && (int) $staff->branch_id === $branchId && $staff->branch?->is_active)),
+            $staff->canAccess()
+                && $staff->isStaff()
+                && $staff->managesBranch($branchId),
             403,
             'Bu şubenin işlemleri için yetkiniz yok.'
         );
+    }
+
+    private function changeBalance(User $customer, int $branchId, int $amount): int
+    {
+        $card = BranchStamp::attach($customer->id, $branchId);
+        $card->stamps = (int) $card->stamps + $amount;
+        $card->save();
+
+        $customer->stamps = (int) BranchStamp::where('user_id', $customer->id)->sum('stamps');
+        $customer->save();
+
+        return (int) $card->stamps;
     }
 
     public function decide(User $staff, int $id, bool $approve, ?string $reason = null): LoyaltyRequest
@@ -172,6 +191,8 @@ class LoyaltyService
             }
 
             $customer = User::whereKey($loyalty->user_id)->lockForUpdate()->firstOrFail();
+            $settings = $loyalty->branch->loyaltySettings($settings);
+            $balance = BranchStamp::balance($customer->id, (int) $loyalty->branch_id);
 
             if ($approve) {
                 if (! $customer->is_active || $customer->role !== 'customer') {
@@ -182,21 +203,20 @@ class LoyaltyService
                 }
 
                 if ($loyalty->type === 'stamp') {
-                    if ($customer->stamps >= $settings->stamp_goal) {
+                    if ($balance >= $settings->stamp_goal) {
                         $this->fail('Müşterinin damga kartı dolu.');
                     }
                     $amount = 1;
                     $description = '1 damga eklendi';
                 } else {
-                    if ($customer->stamps < $loyalty->stamp_cost) {
+                    if ($balance < $loyalty->stamp_cost) {
                         $this->fail('Müşterinin yeterli damgası yok.');
                     }
                     $amount = -$loyalty->stamp_cost;
                     $description = 'Ödül kullanıldı: '.$loyalty->reward_name;
                 }
 
-                $customer->stamps = $customer->stamps + $amount;
-                $customer->save();
+                $balance = $this->changeBalance($customer, (int) $loyalty->branch_id, $amount);
 
                 LoyaltyTransaction::create([
                     'user_id' => $customer->id,
@@ -205,7 +225,7 @@ class LoyaltyService
                     'loyalty_request_id' => $loyalty->id,
                     'type' => $loyalty->type,
                     'amount' => $amount,
-                    'balance_after' => $customer->stamps,
+                    'balance_after' => $balance,
                     'description' => $description,
                 ]);
             }
@@ -252,6 +272,7 @@ class LoyaltyService
         DB::transaction(function () use ($admin, $id, $reason) {
             LoyaltySetting::lock();
             $transaction = LoyaltyTransaction::findOrFail($id);
+            $this->authorizeStaff($admin, (int) $transaction->branch_id);
             if ($transaction->type === 'reversal' || $transaction->reversal()->exists()) {
                 $this->fail('Bu işlem geri alınamaz veya daha önce geri alınmış.');
             }
@@ -264,13 +285,12 @@ class LoyaltyService
 
             $customer = User::whereKey($transaction->user_id)->lockForUpdate()->firstOrFail();
             $amount = -$transaction->amount;
-            $balance = $customer->stamps + $amount;
+            $balance = BranchStamp::balance($customer->id, (int) $transaction->branch_id) + $amount;
             if ($balance < 0) {
                 $this->fail('Bu damgalar kullanıldığı için işlem geri alınamıyor.');
             }
 
-            $customer->stamps = $balance;
-            $customer->save();
+            $this->changeBalance($customer, (int) $transaction->branch_id, $amount);
 
             LoyaltyTransaction::create([
                 'user_id' => $customer->id,
@@ -282,7 +302,62 @@ class LoyaltyService
                 'balance_after' => $balance,
                 'description' => mb_substr('Düzeltme: '.$reason, 0, 255),
             ]);
-            AuditLog::record($admin, 'transaction.reverse', "#{$transaction->id} numaralı işlem geri alındı. {$reason}");
+            AuditLog::record($admin, 'transaction.reverse', "#{$transaction->id} numaralı işlem geri alındı. {$reason}", (int) $transaction->branch_id);
+        }, 3);
+    }
+
+    public function adjustStamps(User $admin, int $customerId, int $branchId, int $stamps, string $reason, ?int $expectedStamps = null): void
+    {
+        abort_unless($admin->isAdmin(), 403);
+
+        DB::transaction(function () use ($admin, $customerId, $branchId, $stamps, $reason, $expectedStamps) {
+            $settings = LoyaltySetting::lock();
+            $admin = User::findOrFail($admin->id);
+            abort_unless($admin->isAdmin(), 403);
+            $this->authorizeStaff($admin, $branchId);
+
+            $branch = Branch::findOrFail($branchId);
+            $customer = User::where('role', 'customer')->whereKey($customerId)->lockForUpdate()->firstOrFail();
+            $settings = $branch->loyaltySettings($settings);
+
+            if (! $admin->isMainAdmin() && ! BranchStamp::where('user_id', $customer->id)->where('branch_id', $branch->id)->exists()) {
+                abort(403, 'Bu müşteri şubenize kayıtlı değil.');
+            }
+
+            $this->expireLocked();
+            if (LoyaltyRequest::where('pending_user_id', $customer->id)->exists()) {
+                $this->fail('Müşterinin bekleyen isteği sonuçlandıktan sonra tekrar deneyin.');
+            }
+
+            $current = BranchStamp::balance($customer->id, $branch->id);
+            if ($expectedStamps !== null && $expectedStamps !== $current) {
+                $this->fail('Müşterinin damga sayısı bu sırada değişti. Güncel değeri kontrol edip tekrar deneyin.');
+            }
+            if ($stamps < 0 || ($stamps > (int) $settings->stamp_goal && $stamps > $current)) {
+                $this->fail("Damga sayısı 0 ile {$settings->stamp_goal} arasında olmalıdır.");
+            }
+            if ($stamps === $current) {
+                $this->fail('Yeni damga sayısı mevcut damga sayısıyla aynı.');
+            }
+
+            $balance = $this->changeBalance($customer, $branch->id, $stamps - $current);
+
+            LoyaltyTransaction::create([
+                'user_id' => $customer->id,
+                'branch_id' => $branch->id,
+                'actor_id' => $admin->id,
+                'type' => 'adjustment',
+                'amount' => $stamps - $current,
+                'balance_after' => $balance,
+                'description' => mb_substr('Manuel düzeltme: '.$reason, 0, 255),
+            ]);
+
+            AuditLog::record(
+                $admin,
+                'customer.stamps',
+                "@{$customer->username} müşterisinin {$branch->name} şubesindeki damga sayısı {$current} → {$balance} olarak değiştirildi. {$reason}",
+                (int) $branch->id,
+            );
         }, 3);
     }
 }

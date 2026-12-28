@@ -1,6 +1,7 @@
 <?php
 
 declare(strict_types=1);
+use App\Support\InitialStaffAccounts;
 
 $root = dirname(__DIR__);
 if (! is_file($root.'/artisan') && is_file(dirname(__DIR__).'/mackbear/artisan')) {
@@ -13,7 +14,7 @@ header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: no-referrer');
 
 $keyFile = $root.'/storage/install-key.txt';
-if (! is_file($keyFile)) {
+if (! is_file($keyFile) || is_file($root.'/.env.production')) {
     http_response_code(404);
     exit('Kurulum kapalı.');
 }
@@ -117,27 +118,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ]);
 
         $tables = $pdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
-        if (count($tables) === 0) {
-            $sql = file_get_contents($root.'/database/mackbear-install.sql');
-            if ($sql === false) {
-                throw new RuntimeException('Veritabanı kurulum dosyası bulunamadı.');
-            }
-            $sql = preg_replace('/^--.*$/m', '', $sql);
-            foreach (explode(';', $sql) as $statement) {
-                if (trim($statement) !== '') {
-                    $pdo->exec($statement);
-                }
-            }
-        } else {
+        $existingMainAdmin = null;
+        if (count($tables) > 0) {
             foreach (['users', 'branches', 'loyalty_settings', 'loyalty_requests', 'loyalty_transactions', 'sessions', 'migrations'] as $required) {
                 if (! in_array($required, $tables, true)) {
                     throw new RuntimeException('Seçilen veritabanında farklı tablolar bulunuyor. Mackbear için boş bir veritabanı kullanın.');
                 }
             }
+
+            if ((int) $pdo->query("SELECT COUNT(*) FROM users WHERE role = 'admin'")->fetchColumn() > 0) {
+                $stmt = $pdo->prepare("SELECT id, password FROM users WHERE username = ? AND role = 'admin' AND branch_id IS NULL AND is_active = 1");
+                $stmt->execute([$username]);
+                $existingMainAdmin = $stmt->fetch();
+                if (! $existingMainAdmin || ! password_verify($password, $existingMainAdmin['password'])) {
+                    throw new RuntimeException('Bu veritabanında zaten bir yönetici hesabı var. Bağlantıyı kaydetmek için mevcut ana yönetici bilgilerini girin.');
+                }
+            }
         }
 
-        if ((int) $pdo->query("SELECT COUNT(*) FROM users WHERE role = 'admin'")->fetchColumn() > 0) {
-            throw new RuntimeException('Bu veritabanında zaten bir yönetici hesabı var.');
+        $deferMigrations = count($tables) === 0 || (int) $pdo->query('SELECT COUNT(*) FROM users')->fetchColumn() === 0;
+        if ($deferMigrations) {
+            require_once $root.'/vendor/autoload.php';
+            if ($username !== InitialStaffAccounts::ADMIN_USERNAME
+                || ! password_verify($password, InitialStaffAccounts::ADMIN_PASSWORD_HASH)) {
+                throw new RuntimeException('İlk kurulum için migration ile oluşturulan ana yönetici hesabının bilgilerini girin.');
+            }
         }
 
         $env = [
@@ -174,29 +179,61 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $content .= $key.'='.envQuote($value).PHP_EOL;
         }
 
-        $pdo->beginTransaction();
-        try {
-            $now = (new DateTime('now', new DateTimeZone('Europe/Istanbul')))->format('Y-m-d H:i:s');
-            $stmt = $pdo->prepare('INSERT INTO users (name, first_name, last_name, username, password, role, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)');
-            $stmt->execute([$first.' '.$last, $first, $last, $username, password_hash($password, PASSWORD_BCRYPT), 'admin', $now, $now]);
+        if ($deferMigrations) {
+            $initialAdminFile = $root.'/storage/initial-admin.json';
+            try {
+                $initialAdmin = json_encode([
+                    'username' => $username,
+                    'first_name' => $first,
+                    'last_name' => $last,
+                    'password_hash' => password_hash($password, PASSWORD_BCRYPT),
+                ], JSON_THROW_ON_ERROR);
 
-            if (file_put_contents($root.'/.env', $content, LOCK_EX) === false) {
-                throw new RuntimeException('.env dosyası yazılamadı. Uygulama klasörünün yazma izinlerini kontrol edin.');
+                if (file_put_contents($initialAdminFile, $initialAdmin, LOCK_EX) === false) {
+                    throw new RuntimeException('Yönetici bilgileri kaydedilemedi. storage klasörünün yazma izinlerini kontrol edin.');
+                }
+                @chmod($initialAdminFile, 0600);
+
+                if (file_put_contents($root.'/.env', $content, LOCK_EX) === false) {
+                    throw new RuntimeException('.env dosyası yazılamadı. Uygulama klasörünün yazma izinlerini kontrol edin.');
+                }
+                @chmod($root.'/.env', 0600);
+            } catch (Throwable $ex) {
+                if (is_file($initialAdminFile)) {
+                    @unlink($initialAdminFile);
+                }
+                throw $ex;
             }
-            @chmod($root.'/.env', 0600);
-            $pdo->commit();
-        } catch (Throwable $ex) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
+
+            unlink($keyFile);
+            $done = true;
+        } else {
+            $pdo->beginTransaction();
+            try {
+                if (! $existingMainAdmin) {
+                    $now = (new DateTime('now', new DateTimeZone('Europe/Istanbul')))->format('Y-m-d H:i:s');
+                    $stmt = $pdo->prepare('INSERT INTO users (name, first_name, last_name, username, password, role, branch_id, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, NULL, 1, ?, ?)');
+                    $stmt->execute([$first.' '.$last, $first, $last, $username, password_hash($password, PASSWORD_BCRYPT), 'admin', $now, $now]);
+                }
+
+                if (file_put_contents($root.'/.env', $content, LOCK_EX) === false) {
+                    throw new RuntimeException('.env dosyası yazılamadı. Uygulama klasörünün yazma izinlerini kontrol edin.');
+                }
+                @chmod($root.'/.env', 0600);
+                $pdo->commit();
+            } catch (Throwable $ex) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                if (is_file($root.'/.env')) {
+                    @unlink($root.'/.env');
+                }
+                throw $ex;
             }
-            if (is_file($root.'/.env')) {
-                @unlink($root.'/.env');
-            }
-            throw $ex;
+
+            unlink($keyFile);
+            $done = true;
         }
-
-        unlink($keyFile);
-        $done = true;
     } catch (PDOException $ex) {
         error_log('Mackbear installation database error: '.$ex->getMessage());
         $error = 'Veritabanı işlemi başarısız oldu. Bağlantı bilgilerini ve veritabanı kullanıcısının yetkilerini kontrol edin.';
@@ -239,14 +276,16 @@ function field(string $name, string $label, string $default = '', string $type =
 <main class="install-page">
 <img src="<?= e($base) ?>/assets/brand/mackbear-logo.png?v=2" alt="Mackbear Coffee Co.">
 <section class="surface panel-card">
-<?php if ($done): ?>
-    <h1>Kurulum tamamlandı.</h1>
-    <p class="muted">Mackbear sadakat sistemi kullanıma hazır. Yönetici hesabınızla giriş yaparak şube kasiyerlerini oluşturabilirsiniz.</p>
+<?php if ($done) { ?>
+    <h1><?= ! empty($deferMigrations) ? 'Bağlantı ayarları kaydedildi.' : 'Kurulum tamamlandı.' ?></h1>
+    <p class="muted"><?= ! empty($deferMigrations)
+        ? 'Genel yönetici hesabınızla giriş yapın ve Database Migration menüsünden veritabanı tablolarını oluşturun.'
+        : 'Mackbear sadakat sistemi kullanıma hazır. Ana yönetici hesabınızla giriş yaparak şube yöneticilerini ve kasiyerleri oluşturabilirsiniz.' ?></p>
     <a class="btn primary" href="<?= e($base) ?>/panel/giris">Yönetim paneline giriş yap</a>
-<?php else: ?>
+<?php } else { ?>
     <h1>Mackbear kurulumu</h1>
     <p class="muted">cPanel'de oluşturduğunuz veritabanını bağlayın ve ilk yönetici hesabını oluşturun.</p>
-    <?php if ($error): ?><div class="alert error mt"><?= e($error) ?></div><?php endif; ?>
+    <?php if ($error) { ?><div class="alert error mt"><?= e($error) ?></div><?php } ?>
     <form method="post" class="mt">
         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
         <fieldset>
@@ -261,10 +300,10 @@ function field(string $name, string $label, string $default = '', string $type =
             <div class="field-grid">
                 <?php
                 field('db_host', 'Sunucu', 'localhost');
-                field('db_port', 'Port', '3306', 'number');
-                field('db_name', 'Veritabanı adı');
-                field('db_user', 'Veritabanı kullanıcısı');
-                ?>
+    field('db_port', 'Port', '3306', 'number');
+    field('db_name', 'Veritabanı adı');
+    field('db_user', 'Veritabanı kullanıcısı');
+    ?>
                 <div class="wide"><?php field('db_pass', 'Veritabanı şifresi', '', 'password', false); ?></div>
             </div>
         </fieldset>
@@ -272,19 +311,19 @@ function field(string $name, string $label, string $default = '', string $type =
             <legend>Yönetici hesabı</legend>
             <div class="field-grid">
                 <?php
-                field('first_name', 'Ad');
-                field('last_name', 'Soyad');
-                ?>
-                <div class="wide"><?php field('username', 'Kullanıcı adı', 'admin'); ?></div>
+    field('first_name', 'Ad', 'Mackbear');
+    field('last_name', 'Soyad', 'Yönetici');
+    ?>
+                <div class="wide"><?php field('username', 'Kullanıcı adı', 'baesdigital'); ?></div>
                 <?php
-                field('password', 'Şifre (en az 10 karakter)', '', 'password');
-                field('password_confirmation', 'Şifre tekrar', '', 'password');
-                ?>
+    field('password', 'Şifre (en az 10 karakter)', '', 'password');
+    field('password_confirmation', 'Şifre tekrar', '', 'password');
+    ?>
             </div>
         </fieldset>
         <button class="btn primary full large" type="submit">Kurulumu tamamla</button>
     </form>
-<?php endif; ?>
+<?php } ?>
 </section>
 </main>
 </body>

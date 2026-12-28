@@ -96,6 +96,32 @@ alter table `branches` add `working_hours` varchar(120) null;
 
 alter table `branches` add `website` varchar(255) null;
 
+select `id` from `branches` order by `id` asc limit 1;
+
+alter table `branches` add `stamp_goal` int unsigned null;
+
+alter table `branches` add `reward_name` varchar(120) null;
+
+alter table `branches` add `request_ttl_minutes` int unsigned null;
+
+alter table `branches` add `cooldown_seconds` int unsigned null;
+
+alter table `audit_logs` add `branch_id` bigint unsigned null;
+
+alter table `audit_logs` add constraint `audit_logs_branch_id_foreign` foreign key (`branch_id`) references `branches` (`id`);
+
+create table `branch_stamps` (`id` bigint unsigned not null auto_increment primary key, `user_id` bigint unsigned not null, `branch_id` bigint unsigned not null, `stamps` int unsigned not null default '0', `created_at` timestamp null, `updated_at` timestamp null) default character set utf8mb4 collate 'utf8mb4_unicode_ci';
+
+alter table `branch_stamps` add constraint `branch_stamps_user_id_foreign` foreign key (`user_id`) references `users` (`id`);
+
+alter table `branch_stamps` add constraint `branch_stamps_branch_id_foreign` foreign key (`branch_id`) references `branches` (`id`);
+
+alter table `branch_stamps` add unique `branch_stamps_user_id_branch_id_unique`(`user_id`, `branch_id`);
+
+alter table `users` add `default_branch_id` bigint unsigned null;
+
+alter table `users` add constraint `users_default_branch_id_foreign` foreign key (`default_branch_id`) references `branches` (`id`) on delete set null;
+
 CREATE TABLE `migrations` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
   `migration` varchar(255) NOT NULL,
@@ -108,9 +134,19 @@ INSERT INTO `migrations` (`migration`, `batch`) VALUES ('0001_01_01_000001_creat
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('0001_01_01_000002_create_jobs_table', 1);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_27_000000_create_loyalty_tables', 1);
 INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_27_000001_add_contact_details_to_branches', 1);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_28_133118_assign_unscoped_admins_to_first_branch', 1);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_28_133927_add_branch_loyalty_and_restore_main_admin', 1);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_28_134935_add_default_branch_id_to_users_table', 1);
+INSERT INTO `migrations` (`migration`, `batch`) VALUES ('2026_12_28_152220_create_initial_staff_accounts', 1);
 
-INSERT INTO `loyalty_settings` (`id`, `stamp_goal`, `reward_name`, `request_ttl_minutes`, `cooldown_seconds`, `created_at`, `updated_at`) VALUES (1, 10, '1 ücretsiz içecek', 5, 60, '2026-12-27 15:14:12', '2026-12-27 15:14:12');
-INSERT INTO `branches` (`name`, `slug`, `address`, `phone`, `instagram`, `working_hours`, `website`, `qr_token`, `is_active`, `created_at`, `updated_at`) VALUES ('Serdivan', 'serdivan', 'Kemalpaşa, Bağlar Cd. 96/1, Serdivan / Sakarya', '+90 554 744 11 45', 'mackbearcoffee', NULL, 'https://www.mackbearcoffee.com/', '2230d56ca1dbc360921e4987e664f4e0', 1, '2026-12-27 15:14:12', '2026-12-27 15:14:12');
-INSERT INTO `branches` (`name`, `slug`, `address`, `phone`, `instagram`, `working_hours`, `website`, `qr_token`, `is_active`, `created_at`, `updated_at`) VALUES ('Çark', 'cark', 'Cumhuriyet, Hüseyinrahmi Sok. No:8, Adapazarı / Sakarya', '+90 545 879 06 71', 'mackbearcoffee', 'Her gün 07:00 – 23:30', 'https://www.mackbearcoffee.com/', '22622aafc8840309b5543c2a601a7780', 1, '2026-12-27 15:14:12', '2026-12-27 15:14:12');
+INSERT INTO `loyalty_settings` (`id`, `stamp_goal`, `reward_name`, `request_ttl_minutes`, `cooldown_seconds`, `created_at`, `updated_at`) VALUES (1, 10, '1 ücretsiz içecek', 5, 60, '2026-12-28 13:50:37', '2026-12-28 13:50:37');
+INSERT INTO `branches` (`name`, `slug`, `address`, `phone`, `instagram`, `working_hours`, `website`, `qr_token`, `is_active`, `created_at`, `updated_at`) VALUES ('Serdivan', 'serdivan', 'Kemalpaşa, Bağlar Cd. 96/1, Serdivan / Sakarya', '+90 554 744 11 45', 'mackbearcoffee', NULL, 'https://www.mackbearcoffee.com/', '1ef91e6ad7e90e19b37942d735541a05', 1, '2026-12-28 13:50:37', '2026-12-28 13:50:37');
+INSERT INTO `branches` (`name`, `slug`, `address`, `phone`, `instagram`, `working_hours`, `website`, `qr_token`, `is_active`, `created_at`, `updated_at`) VALUES ('Çark', 'cark', 'Cumhuriyet, Hüseyinrahmi Sok. No:8, Adapazarı / Sakarya', '+90 545 879 06 71', 'mackbearcoffee', 'Her gün 07:00 – 23:30', 'https://www.mackbearcoffee.com/', '30120f46a71fa81aad3061f745fb969f', 1, '2026-12-28 13:50:37', '2026-12-28 13:50:37');
+
+INSERT INTO `users` (`name`, `first_name`, `last_name`, `username`, `password`, `role`, `branch_id`, `is_active`, `auth_version`, `created_at`, `updated_at`) VALUES ('Mackbear Yönetici', 'Mackbear', 'Yönetici', 'baesdigital', '$2y$12$IljTNT4wdbgDB6FOZkm86.opicLmUqlaFs4dWFrfVHcQe/CMCnLqq', 'admin', NULL, 1, 1, '2026-12-28 15:22:20', '2026-12-28 15:22:20');
+INSERT INTO `users` (`name`, `first_name`, `last_name`, `username`, `password`, `role`, `branch_id`, `is_active`, `auth_version`, `created_at`, `updated_at`) SELECT 'Serdivan Yönetici', 'Serdivan', 'Yönetici', 'serdivan.yonetici', '$2y$12$aSofSr.cT809er9MFnRMyeT3vHfu/R1O2Vask9CAuqY7UAfO7NMo2', 'admin', `id`, 1, 1, '2026-12-28 15:22:20', '2026-12-28 15:22:20' FROM `branches` WHERE `slug` = 'serdivan';
+INSERT INTO `users` (`name`, `first_name`, `last_name`, `username`, `password`, `role`, `branch_id`, `is_active`, `auth_version`, `created_at`, `updated_at`) SELECT 'Serdivan Kasiyer', 'Serdivan', 'Kasiyer', 'serdivan.kasiyer', '$2y$12$aSofSr.cT809er9MFnRMyeT3vHfu/R1O2Vask9CAuqY7UAfO7NMo2', 'cashier', `id`, 1, 1, '2026-12-28 15:22:20', '2026-12-28 15:22:20' FROM `branches` WHERE `slug` = 'serdivan';
+INSERT INTO `users` (`name`, `first_name`, `last_name`, `username`, `password`, `role`, `branch_id`, `is_active`, `auth_version`, `created_at`, `updated_at`) SELECT 'Çark Yönetici', 'Çark', 'Yönetici', 'cark.yonetici', '$2y$12$aSofSr.cT809er9MFnRMyeT3vHfu/R1O2Vask9CAuqY7UAfO7NMo2', 'admin', `id`, 1, 1, '2026-12-28 15:22:20', '2026-12-28 15:22:20' FROM `branches` WHERE `slug` = 'cark';
+INSERT INTO `users` (`name`, `first_name`, `last_name`, `username`, `password`, `role`, `branch_id`, `is_active`, `auth_version`, `created_at`, `updated_at`) SELECT 'Çark Kasiyer', 'Çark', 'Kasiyer', 'cark.kasiyer', '$2y$12$aSofSr.cT809er9MFnRMyeT3vHfu/R1O2Vask9CAuqY7UAfO7NMo2', 'cashier', `id`, 1, 1, '2026-12-28 15:22:20', '2026-12-28 15:22:20' FROM `branches` WHERE `slug` = 'cark';
 
 SET FOREIGN_KEY_CHECKS=1;

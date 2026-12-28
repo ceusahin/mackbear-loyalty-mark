@@ -10,16 +10,42 @@ Gereksinim: PHP 8.3 veya üzeri, PDO MySQL, cURL, mbstring, OpenSSL, Fileinfo ve
 2. `dist/mackbear-cpanel.zip` dosyasını cPanel ana dizininize yükleyin ve arşivi `mackbear` klasörüne çıkarın. Sonuç `/home/KULLANICI/mackbear/artisan` şeklinde olmalıdır.
 3. Alan adınızın veya `sadakat.alanadiniz.com` gibi bir alt alan adının **Document Root** ayarını `/home/KULLANICI/mackbear/public` olarak belirleyin.
 4. Alan adı için SSL sertifikasını etkinleştirin.
-5. İsteğe bağlı olarak phpMyAdmin'de oluşturduğunuz veritabanını seçip `mackbear/database/mackbear-install.sql` dosyasını içe aktarın. Bu adımı atlarsanız kurulum ekranı tabloları kendisi oluşturur.
-6. Tarayıcıda `https://alanadiniz.com/install.php` adresini açın. Kurulum anahtarını `dist/mackbear-kurulum-anahtari.txt` dosyasından alın.
-7. Veritabanı bilgilerini girin ve ilk yönetici hesabını oluşturun. Kurulum tamamlandığında kurulum ekranı kapanır.
-8. `https://alanadiniz.com/panel/giris` adresinden yönetici olarak giriş yapın. **Çalışanlar** bölümünden Serdivan ve Çark kasiyerlerini oluşturun. **Şubeler ve QR kodlar** bölümünden her şubenin QR kodunu yazdırın.
+5. İsteğe bağlı olarak phpMyAdmin'de oluşturduğunuz veritabanını seçip `mackbear/database/mackbear-install.sql` dosyasını içe aktarın. Bu adımı atlarsanız tablolar ana yöneticinin çalıştıracağı migration işlemiyle oluşturulur.
+6. `https://alanadiniz.com/panel/giris` adresinden `baesdigital` ana yönetici hesabıyla giriş yapın.
+7. Boş veritabanıyla başladıysanız ilk ana yönetici girişinde migration dosyaları otomatik çalışır. Bu işlem şubeleri, ana yöneticiyi, şube yöneticilerini ve kasiyerleri oluşturur. SQL dosyasını içe aktardıysanız bu hesaplar zaten hazırdır.
+8. **Çalışanlar** bölümünden şube yöneticilerini ve kasiyerleri yönetin. **Şubeler ve QR kodlar** bölümünden yeni şube ekleyin ve QR kodları yazdırın. Şube yöneticileri yalnızca kendi şubelerini yönetir.
 
 Alan adının kök dizinini değiştiremiyorsanız uygulamanın tamamını yine `/home/KULLANICI/mackbear` içinde tutun ve yalnızca `mackbear/public` klasörünün **içeriğini** (gizli `.htaccess` dahil) `public_html` klasörüne kopyalayın. Uygulama bu yerleşimi otomatik olarak tanır.
 
-`storage` ve `bootstrap/cache` klasörleri PHP tarafından yazılabilir olmalıdır. Kurulum sırasında uygulama ana klasörüne `.env` dosyası yazılır.
+`storage` ve `bootstrap/cache` klasörleri PHP tarafından yazılabilir olmalıdır.
 
-Canlı pakette yerel demo hesapları bulunmaz. Kurulum anahtarını içeren paket bilgilerini başkalarıyla paylaşmayın.
+Canlı pakette yerel demo hesapları bulunmaz. Paket canlı veritabanı bilgilerini içerdiği için bu paketi başkalarıyla paylaşmayın.
+
+## Yerel ve canlı ortam ayarları
+
+- Yerel bilgisayarda (Windows) uygulama `.env` dosyasını kullanır.
+- Canlı Linux sunucusunda (cPanel) uygulama otomatik olarak `.env.production` dosyasını kullanır.
+- `php scripts/package.php` yalnızca canlı ortam ayarlarını pakete ekler. Yerel `.env` dosyası pakete dahil edilmez.
+
+Her iki dosya da Git dışında tutulur. Canlı veritabanı bilgilerini yalnızca `.env.production` içinde, yerel bilgileri yalnızca `.env` içinde değiştirin. `.env.production` içindeki `APP_URL` boşsa uygulama sitenin açıldığı alan adını HTTPS olarak kullanır.
+
+Tek bir komutu diğer ortamda çalıştırmak için `--env=production` kullanılabilir. Örneğin: `php artisan migrate:status --env=production`.
+
+## İlk yönetici ve çalışan hesapları
+
+Migration şu hesapları oluşturur:
+
+- `baesdigital`: ana yönetici
+- `serdivan.yonetici`, `cark.yonetici`: şube yöneticileri
+- `serdivan.kasiyer`, `cark.kasiyer`: kasiyerler
+
+Bu hesapların şifreleri daha sonra değiştirilebilir. Migration yalnızca bir kez çalışır ve sonraki güncellemelerde değiştirilmiş şifreleri korur.
+
+## Web üzerinden veritabanı güncelleme
+
+Genel yönetici hesabı yazılımcıya aittir. Yalnızca bu hesap, paneldeki **Database Migration** menüsünden bekleyen migration dosyalarını çalıştırabilir. Daha önce çalıştırılmış dosyalar tekrar çalıştırılmaz ve mevcut veriler korunur.
+
+Boş bir veritabanında `https://alanadiniz.com/panel/giris` adresinden `baesdigital` hesabıyla giriş yapın. Uygulama tüm migration dosyalarını otomatik çalıştırır, başlangıç şubelerini ve ilk hesapları veritabanına kaydeder ve yönetim panelini açar. Sonraki girişler veritabanındaki hesapla yapılır.
 
 ## Yerel geliştirme
 
@@ -30,7 +56,7 @@ php artisan mackbear:demo
 php artisan serve --host=127.0.0.1 --port=8000
 ```
 
-Yerel demo kullanıcıları: `admin`, `serdivan`, `cark`, `musteri`. Ortak şifre: `Mackbear123!`.
+Yerel demo kullanıcıları: `admin` (ana yönetici), `admin.serdivan` (Serdivan yöneticisi), `admin.cark` (Çark yöneticisi), `serdivan`, `cark`, `musteri`. Ortak şifre: `Mackbear123!`.
 
 - Müşteri: `http://127.0.0.1:8000/giris`
 - Yönetim: `http://127.0.0.1:8000/panel/giris`
@@ -49,8 +75,8 @@ php scripts/package.php
 
 ## Çalışma kuralları
 
-- Damgalar tüm şubelerde ortak kullanılır.
-- Varsayılan olarak 10 damga, 1 ücretsiz içecek kazandırır. Yönetici bu kuralı değiştirebilir.
+- Müşteriler tek hesapla giriş yapar; damgalar her şubede ayrı birikir.
+- Varsayılan olarak 10 damga, 1 ücretsiz içecek kazandırır. Ana yönetici tüm şubelerin, şube yöneticisi kendi şubesinin kurallarını değiştirebilir.
 - Onay istekleri varsayılan olarak 5 dakika geçerlidir.
 - Kasa paneli ve müşteri ekranı kısa aralıklarla sunucuyu kontrol eder; ek bir WebSocket servisi gerekmez.
 - iPhone'da ana ekrana eklenen PWA, Safari'den ayrı oturum kullanabilir. Bu durumda müşteri PWA içinde bir kez giriş yapar.

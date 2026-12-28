@@ -9,7 +9,7 @@
                 <label class="field"><span>Soyad</span><input name="last_name" value="{{ old('last_name', auth()->user()->last_name) }}" maxlength="80" autocomplete="family-name" required></label>
             </div>
             <label class="field"><span>Kullanıcı adı</span><input name="username" value="{{ old('username', auth()->user()->username) }}" minlength="3" maxlength="30" autocomplete="username" autocapitalize="none" required></label>
-            <label class="field"><span>Telefon <em>(isteğe bağlı)</em></span><input type="tel" name="phone" value="{{ old('phone', auth()->user()->phone) }}" autocomplete="tel" placeholder="05XX XXX XX XX"></label>
+            <label class="field"><span>E-posta <em>(isteğe bağlı)</em></span><input type="email" name="email" value="{{ old('email', auth()->user()->email) }}" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="255" placeholder="ad@ornek.com"></label>
             <button class="btn primary" type="submit">Değişiklikleri kaydet</button>
         </form>
     </section>

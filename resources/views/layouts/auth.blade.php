@@ -18,7 +18,7 @@
                         <span class="{{ $i <= 6 ? 'filled' : '' }}"><img class="stamp-logo" src="{{ asset('assets/brand/mackbear-round.png') }}?v=3" alt=""></span>
                     @endfor
                 </div>
-                <div class="visual-card-bottom"><span>Serdivan</span><span class="dot-line"></span><span>Çark</span><span class="visual-card-tag">Tek kart</span></div>
+                <div class="visual-card-bottom"><span>Serdivan</span><span class="dot-line"></span><span>Çark</span><span class="visual-card-tag">Tek hesap</span></div>
             </div>
         </div>
         <div class="auth-visual-footer">Mackbear Coffee Co. <span>Sakarya</span></div>
@@ -42,6 +42,6 @@
 @endsection
 
 @push('scripts')
-<script src="{{ asset('assets/js/register.js') }}?v=2" defer></script>
+<script src="{{ asset('assets/js/register.js') }}?v=4" defer></script>
 <script src="{{ asset('assets/js/auth-transition.js') }}?v=1" defer></script>
 @endpush

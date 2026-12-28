@@ -29,7 +29,7 @@
     if (from === null || to === null) return;
     try {
       sessionStorage.setItem(key, JSON.stringify({
-        direction: to < from ? 'back' : 'forward',
+        direction: link.classList.contains('back-link') || to < from ? 'back' : 'forward',
         time: Date.now(),
       }));
     } catch (_) {}

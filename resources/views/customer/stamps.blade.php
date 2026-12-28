@@ -1,6 +1,9 @@
 @extends('layouts.customer')
 @section('title', 'Damgalarım')
 @section('customer')
+@if (request()->query('from') === 'profile')
+    <a class="back-link" href="{{ route('customer.profile') }}"><x-icon name="back" /> Profil</a>
+@endif
 <section class="greeting">
     <div>
         <span class="eyebrow">MACKBEAR CLUB</span>
@@ -8,6 +11,12 @@
         <p class="muted">Bugün kendine güzel bir mola ver.</p>
     </div>
 </section>
+
+<button type="button" class="install-banner" data-install>
+    <img src="{{ asset('assets/brand/icon-192.png') }}?v=2" alt="">
+    <span><strong>Mackbear Club'ı telefonuna ekle</strong><small>Sadakat kartın her zaman elinin altında.</small></span>
+    <x-icon name="download" />
+</button>
 
 @if (app()->environment(['local', 'testing']) && $branches->isNotEmpty())
 <section class="surface manual-request" aria-labelledby="manual-request-title">
@@ -28,7 +37,7 @@
 <section class="loyalty-card" aria-labelledby="card-title">
     <div class="loyalty-top">
         <div>
-            <span class="card-kicker">DİJİTAL SADAKAT KARTI</span>
+            <span class="card-kicker" id="card-branch">{{ $initial['branch_name'] ? mb_strtoupper($initial['branch_name'], 'UTF-8').' ŞUBESİ' : 'DİJİTAL SADAKAT KARTI' }}</span>
             <h2 id="card-title">Kahve kartım</h2>
         </div>
         <img src="{{ asset('assets/brand/mackbear-round.png') }}?v=3" alt="" class="card-bear">
@@ -56,15 +65,22 @@
         <p id="reward-description"><span id="reward-goal">{{ $initial['goal'] }}</span> damga topla, ikramın Mackbear'den olsun.</p>
     </div>
     <button type="button" class="btn primary full" id="redeem-button" data-scan="reward" @if($initial['stamps'] < $initial['goal']) hidden @endif>Ödülümü kullan <x-icon name="arrow" /></button>
+    @if (app()->environment(['local', 'testing']) && $branch)
+        <button type="button" class="btn outline full" id="manual-reward-button" @if($initial['stamps'] < $initial['goal']) hidden @endif>Ödülü QR kodsuz test et <x-icon name="gift" /></button>
+        <p class="inline-error reward-test-error" id="manual-reward-error" role="alert" hidden></p>
+    @endif
 </section>
 
+@php
+    $statsHistoryParams = request()->query('from') === 'profile' ? ['from' => 'profile-stamps'] : [];
+@endphp
 <section class="mini-stats">
-    <div><span class="mini-stat-icon"><x-icon name="coffee" /></span><div><strong id="total-stamps">{{ $initial['total_stamps'] }}</strong><small>Toplam damga</small></div></div>
-    <div><span class="mini-stat-icon warm"><x-icon name="gift" /></span><div><strong id="total-rewards">{{ $initial['total_rewards'] }}</strong><small>Kullanılan ödül</small></div></div>
+    <a href="{{ route('customer.history', ['type' => 'stamp'] + $statsHistoryParams) }}"><span class="mini-stat-icon"><x-icon name="coffee" /></span><div><strong id="total-stamps">{{ $initial['total_stamps'] }}</strong><small>Toplam damga</small></div><x-icon name="arrow" class="icon mini-stat-arrow" /></a>
+    <a href="{{ route('customer.history', ['type' => 'reward'] + $statsHistoryParams) }}"><span class="mini-stat-icon warm"><x-icon name="gift" /></span><div><strong id="total-rewards">{{ $initial['total_rewards'] }}</strong><small>Kullanılan ödül</small></div><x-icon name="arrow" class="icon mini-stat-arrow" /></a>
 </section>
 
 <section class="customer-section">
-    <div class="section-heading"><h2>Son hareketler</h2><a href="{{ route('customer.history') }}">Tümünü gör <x-icon name="arrow" /></a></div>
+    <div class="section-heading"><h2>Son hareketler</h2><a href="{{ route('customer.history', request()->query('from') === 'profile' ? ['from' => 'profile-stamps'] : []) }}">Tümünü gör <x-icon name="arrow" /></a></div>
     <div class="surface history-list" id="customer-history">
         @forelse ($initial['transactions'] as $t)
             <div class="history-item">
@@ -88,7 +104,7 @@
 </section>
 
 <section class="customer-section">
-    <div class="section-heading"><h2>Şubelerimiz</h2><span class="muted small">Tüm şubelerde geçerli</span></div>
+    <div class="section-heading"><h2>Şubelerimiz</h2><span class="muted small">Her şubenin damga kartı ayrıdır</span></div>
     <div class="customer-branches">
         @foreach ($branches as $b)
             <button type="button" class="surface customer-branch" data-branch-dialog="branch-dialog-{{ $b->id }}" aria-haspopup="dialog" aria-controls="branch-dialog-{{ $b->id }}">
@@ -161,10 +177,4 @@
     </div>
 </dialog>
 @endforeach
-
-<button type="button" class="install-banner" data-install>
-    <img src="{{ asset('assets/brand/icon-192.png') }}?v=2" alt="">
-    <span><strong>Mackbear Club'ı telefonuna ekle</strong><small>Sadakat kartın her zaman elinin altında.</small></span>
-    <x-icon name="download" />
-</button>
 @endsection

@@ -39,7 +39,9 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (_) {}
   }
 
-  $('sound-button')?.addEventListener('click', () => {
+  document.addEventListener('click', event => {
+    const button = event.target.closest('#sound-button');
+    if (!button) return;
     sound = !sound;
     if (sound) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -49,7 +51,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       beep();
     }
-    $('sound-button').querySelector('span').textContent = sound ? 'Sesi kapat' : 'Sesi aç';
+    button.querySelector('span').textContent = sound ? 'Sesi kapat' : 'Sesi aç';
   });
 
   function show(request) {
@@ -63,7 +65,7 @@ document.addEventListener('DOMContentLoaded', () => {
     $('approval-initials').textContent = request.initials;
     $('approval-name').textContent = request.customer;
     $('approval-username').textContent = '@' + request.username;
-    $('approval-stamps').textContent = `${request.stamps} / ${goal}`;
+    $('approval-stamps').textContent = `${request.stamps} / ${request.goal || goal}`;
     $('approval-type').textContent = reward ? `${request.reward_name} (−${request.stamp_cost} damga)` : '+1 damga';
     $('approval-time').textContent = request.created_at;
     $('approval-error').hidden = true;
@@ -133,8 +135,12 @@ document.addEventListener('DOMContentLoaded', () => {
     updateCounts();
   }
 
+  function onDashboard() {
+    return Boolean(document.getElementById('pending-list'));
+  }
+
   async function refreshDashboard() {
-    if (!cfg.dashboard) return;
+    if (!onDashboard()) return;
     // Avoid interrupting an administrator who is entering a correction.
     if (document.querySelector('.row-details[open]')) return;
     try {
@@ -142,11 +148,10 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!response.ok || response.redirected) return;
       const html = await response.text();
       const doc = new DOMParser().parseFromString(html, 'text/html');
-      ['.stats-grid', '.panel-main > .surface.flush'].forEach(selector => {
-        const fresh = doc.querySelector(selector);
-        const current = document.querySelector(selector);
-        if (fresh && current) current.replaceWith(fresh);
-      });
+      const fresh = doc.getElementById('panel-main');
+      const current = document.getElementById('panel-main');
+      if (fresh && current) current.replaceChildren(...fresh.childNodes);
+      renderList();
       updateCounts();
     } catch (_) {}
   }
@@ -193,12 +198,13 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  $('test-popup-button')?.addEventListener('click', event => {
+  document.addEventListener('click', event => {
+    const button = event.target.closest('#test-popup-button');
+    if (!button) return;
     if (active || busy) {
       toast('Test için önce açık olan isteği tamamlayın veya kapatın.');
       return;
     }
-    const button = event.currentTarget;
     button.disabled = true;
     toast('Test bildirimi 2 saniye içinde gösterilecek.');
     setTimeout(() => {
@@ -272,15 +278,28 @@ document.addEventListener('DOMContentLoaded', () => {
     else toast('Onay bekleyen istek yok.');
   });
 
-  document.querySelectorAll('[data-staff-form]').forEach(form => {
-    const role = form.querySelector('[data-role]');
-    const branch = form.querySelector('[data-staff-branch]');
-    const sync = () => {
-      branch.disabled = role.value === 'admin';
-      branch.required = role.value === 'cashier';
-    };
-    role.addEventListener('change', sync);
-    sync();
+  function bindStaffForms() {
+    document.querySelectorAll('[data-staff-form]').forEach(form => {
+      if (form.dataset.bound === '1') return;
+      form.dataset.bound = '1';
+      const role = form.querySelector('[data-role]');
+      const branch = form.querySelector('[data-staff-branch]');
+      const sync = () => {
+        branch.disabled = false;
+        branch.required = true;
+      };
+      role.addEventListener('change', sync);
+      sync();
+    });
+  }
+
+  bindStaffForms();
+  document.addEventListener('panel:navigated', () => {
+    bindStaffForms();
+    renderList();
+    updateCounts();
+    const soundButton = document.getElementById('sound-button');
+    if (soundButton) soundButton.querySelector('span').textContent = sound ? 'Sesi kapat' : 'Sesi aç';
   });
 
   function schedule() {

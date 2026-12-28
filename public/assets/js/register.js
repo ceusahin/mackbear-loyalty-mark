@@ -55,10 +55,9 @@ function initRegistration() {
       input.setCustomValidity('Bu alanı doldur.');
     } else if (input.name === 'username' && !/^[a-zA-Z][a-zA-Z0-9_.]{2,29}$/.test(value)) {
       input.setCustomValidity('Kullanıcı adı harfle başlayan 3–30 karakter olmalı; harf, rakam, nokta veya alt çizgi içerebilir.');
-    } else if (input.name === 'phone' && value.trim()) {
-      const phone = value.trim().replace(/[\s()\-]/g, '');
-      if (!/^(?:\+90|0090|90|0)?5\d{9}$/.test(phone)) {
-        input.setCustomValidity('Geçerli bir cep telefonu numarası gir. Örnek: 05XX XXX XX XX');
+    } else if (input.name === 'email' && value.trim()) {
+      if (input.validity.typeMismatch) {
+        input.setCustomValidity('Geçerli bir e-posta adresi gir. Örnek: ad@ornek.com');
       }
     } else if (input.name === 'password' && value.length < 8) {
       input.setCustomValidity('Şifren en az 8 karakter olmalı.');

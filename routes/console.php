@@ -4,12 +4,19 @@ use App\Models\User;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 
-Artisan::command('mackbear:admin {username=admin}', function () {
+Artisan::command('mackbear:admin {username=admin} {branch?}', function () {
     $username = strtolower((string) $this->argument('username'));
+    $branchSlug = strtolower((string) $this->argument('branch'));
     $password = $this->secret('Yönetici şifresi (en az 8 karakter)');
+    $branchId = $branchSlug !== '' ? DB::table('branches')->where('slug', $branchSlug)->value('id') : null;
 
     if (! preg_match('/^[a-z][a-z0-9_.]{2,29}$/', $username) || ! is_string($password) || strlen($password) < 8) {
         $this->error('Geçerli bir kullanıcı adı ve en az 8 karakterlik şifre girin.');
+
+        return 1;
+    }
+    if ($branchSlug !== '' && ! $branchId) {
+        $this->error('Geçerli bir şube seçin.');
 
         return 1;
     }
@@ -27,9 +34,10 @@ Artisan::command('mackbear:admin {username=admin}', function () {
         'password' => $password,
     ]);
     $user->role = 'admin';
+    $user->branch_id = $branchId;
     $user->save();
-    $this->info('Yönetici hesabı oluşturuldu.');
-})->purpose('Mackbear yönetici hesabı oluşturur');
+    $this->info($branchId ? 'Şube yöneticisi hesabı oluşturuldu.' : 'Ana yönetici hesabı oluşturuldu.');
+})->purpose('Mackbear ana yöneticisi veya şube yöneticisi hesabı oluşturur');
 
 Artisan::command('mackbear:demo', function () {
     if (! app()->environment('local', 'testing')) {
@@ -42,6 +50,8 @@ Artisan::command('mackbear:demo', function () {
 
     $accounts = [
         ['admin', 'Mackbear', 'Yönetici', 'admin', null],
+        ['admin.serdivan', 'Serdivan', 'Yönetici', 'admin', 'serdivan'],
+        ['admin.cark', 'Çark', 'Yönetici', 'admin', 'cark'],
         ['serdivan', 'Serdivan', 'Kasiyer', 'cashier', 'serdivan'],
         ['cark', 'Çark', 'Kasiyer', 'cashier', 'cark'],
         ['musteri', 'Deniz', 'Yılmaz', 'customer', null],
@@ -65,5 +75,5 @@ Artisan::command('mackbear:demo', function () {
         }
     });
 
-    $this->info('Yerel demo hesapları hazır: admin, serdivan, cark, musteri. Şifre: Mackbear123!');
+    $this->info('Yerel demo hesapları hazır: admin (ana yönetici), admin.serdivan, admin.cark, serdivan, cark, musteri. Şifre: Mackbear123!');
 })->purpose('Yerel geliştirme için demo hesapları oluşturur');

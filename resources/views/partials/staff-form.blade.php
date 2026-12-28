@@ -5,9 +5,13 @@
 <label class="field"><span>Ad</span><input name="first_name" value="{{ $member?->first_name }}" maxlength="80" required></label>
 <label class="field"><span>Soyad</span><input name="last_name" value="{{ $member?->last_name }}" maxlength="80" required></label>
 <label class="field"><span>Kullanıcı adı</span><input name="username" value="{{ $member?->username }}" minlength="3" maxlength="30" autocomplete="off" required></label>
-<label class="field"><span>Telefon <em>(isteğe bağlı)</em></span><input type="tel" name="phone" value="{{ $member?->phone }}" placeholder="05XX XXX XX XX"></label>
-<label class="field"><span>Yetki</span><select name="role" data-role><option value="cashier" @selected(! $member || $member->role === 'cashier')>Kasiyer</option><option value="admin" @selected($member?->role === 'admin')>Genel yönetici</option></select></label>
-<label class="field"><span>Şube</span><select name="branch_id" data-staff-branch><option value="">Şube seçin</option>@foreach($branches as $b)<option value="{{ $b->id }}" @selected($member?->branch_id == $b->id)>{{ $b->name }}</option>@endforeach</select></label>
+<label class="field"><span>E-posta <em>(isteğe bağlı)</em></span><input type="email" name="email" value="{{ $member?->email }}" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="255" placeholder="ad@ornek.com"></label>
+<label class="field"><span>Yetki</span><select name="role" data-role><option value="cashier" @selected(! $member || $member->role === 'cashier')>Kasiyer</option>@if(auth()->user()->isMainAdmin())<option value="admin" @selected($member?->role === 'admin')>Şube yöneticisi</option>@endif</select></label>
+<label class="field"><span>Şube</span><select name="branch_id" data-staff-branch required>
+@php($selectedStaffBranch = $member?->branch_id ?? (auth()->user()->isMainAdmin() ? request('branch') : auth()->user()->branch_id))
+@if(! $selectedStaffBranch)<option value="">Şube seçin</option>@endif
+@foreach($branches as $b)<option value="{{ $b->id }}" @selected((int) $selectedStaffBranch === (int) $b->id)>{{ $b->name }}</option>@endforeach
+</select></label>
 <label class="field"><span>{{ $member ? 'Yeni şifre' : 'Şifre' }} @if($member)<em>(isteğe bağlı)</em>@endif</span><input type="password" name="password" minlength="8" maxlength="72" autocomplete="new-password" @required(! $member)></label>
 </div>
 <div class="form-footer">

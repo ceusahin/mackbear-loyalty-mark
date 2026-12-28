@@ -9,8 +9,8 @@ use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
-#[Fillable(['name', 'first_name', 'last_name', 'username', 'phone', 'email', 'password'])]
-#[Hidden(['password', 'remember_token', 'auth_version'])]
+#[Fillable(['name', 'first_name', 'last_name', 'username', 'email', 'password'])]
+#[Hidden(['password', 'remember_token', 'auth_version', 'phone'])]
 class User extends Authenticatable
 {
     use Notifiable;
@@ -37,9 +37,24 @@ class User extends Authenticatable
         return $this->role === 'admin';
     }
 
+    public function isMainAdmin(): bool
+    {
+        return $this->isAdmin() && $this->branch_id === null;
+    }
+
     public function isStaff(): bool
     {
         return in_array($this->role, ['admin', 'cashier'], true);
+    }
+
+    public function managesBranch(int $branchId): bool
+    {
+        return $this->isMainAdmin() || ($this->isStaff() && $this->branch_id !== null && (int) $this->branch_id === $branchId);
+    }
+
+    public function branchStamps()
+    {
+        return $this->hasMany(BranchStamp::class);
     }
 
     public function canAccess(): bool
@@ -48,7 +63,7 @@ class User extends Authenticatable
             return false;
         }
 
-        return $this->role !== 'cashier' || ($this->branch && $this->branch->is_active);
+        return ! $this->isStaff() || $this->isMainAdmin() || ($this->branch && $this->branch->is_active);
     }
 
     public function homeRoute(): string

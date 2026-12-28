@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mackbear {{ $branch->name }} | QR Kod</title>
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="{{ url('/manifest.webmanifest') }}?v=3">
 <link rel="stylesheet" href="{{ asset('assets/css/fonts.css') }}">
 <link rel="stylesheet" href="{{ asset('assets/css/app.css') }}?v=16">
 </head>
@@ -18,6 +21,6 @@
 <div class="print-footer">Damgalarını topla, ikramın Mackbear'den olsun.</div>
 </main>
 <script src="{{ asset('assets/vendor/qrcode.js') }}" defer></script>
-<script src="{{ asset('assets/js/qr.js') }}?v=1" defer></script>
+<script src="{{ asset('assets/js/qr.js') }}?v=2" defer></script>
 </body>
 </html>

@@ -3,8 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\Branch;
+use App\Models\BranchStamp;
 use App\Models\LoyaltyRequest;
-use App\Models\LoyaltySetting;
 use App\Models\LoyaltyTransaction;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
@@ -16,10 +16,15 @@ class LoyaltyTest extends TestCase
     use RefreshDatabase;
 
     private User $admin;
+
     private User $cashier;
+
     private User $otherCashier;
+
     private User $customer;
+
     private Branch $serdivan;
+
     private Branch $cark;
 
     protected function setUp(): void
@@ -28,7 +33,7 @@ class LoyaltyTest extends TestCase
         $this->seed(DatabaseSeeder::class);
         $this->serdivan = Branch::where('slug', 'serdivan')->firstOrFail();
         $this->cark = Branch::where('slug', 'cark')->firstOrFail();
-        $this->admin = $this->user('admin', 'admin');
+        $this->admin = $this->user('admin', 'admin', $this->serdivan->id);
         $this->cashier = $this->user('serdivan', 'cashier', $this->serdivan->id);
         $this->otherCashier = $this->user('cark', 'cashier', $this->cark->id);
         $this->customer = $this->user('musteri', 'customer');
@@ -59,6 +64,17 @@ class LoyaltyTest extends TestCase
         $this->assertAuthenticatedAs($user);
     }
 
+    private function setStamps(int $stamps): void
+    {
+        BranchStamp::updateOrCreate(
+            ['user_id' => $this->customer->id, 'branch_id' => $this->serdivan->id],
+            ['stamps' => $stamps],
+        );
+        $this->customer->refresh();
+        $this->customer->stamps = (int) BranchStamp::where('user_id', $this->customer->id)->sum('stamps');
+        $this->customer->save();
+    }
+
     private function scan(?Branch $branch = null, string $type = 'stamp')
     {
         return $this->postJson('/api/customer/scan', [
@@ -77,7 +93,7 @@ class LoyaltyTest extends TestCase
             'first_name' => 'Ayşe',
             'last_name' => 'Kaya',
             'username' => 'ayse',
-            'phone' => '0555 123 45 67',
+            'email' => ' Ayse@Example.COM ',
             'password' => 'Password123!',
             'password_confirmation' => 'Password123!',
             'privacy' => '1',
@@ -87,7 +103,7 @@ class LoyaltyTest extends TestCase
 
         $user = User::where('username', 'ayse')->firstOrFail();
         $this->assertSame('customer', $user->role);
-        $this->assertSame('+905551234567', $user->phone);
+        $this->assertSame('ayse@example.com', $user->email);
         $this->get('/damgalarim')->assertOk()->assertSee('Ayşe');
         $this->get('/profil')->assertOk();
         $this->get('/damgalarim/gecmis')->assertOk();
@@ -115,18 +131,18 @@ class LoyaltyTest extends TestCase
         $this->getJson('/api/customer/state')->assertOk()
             ->assertJsonPath('stamps', 1)
             ->assertJsonPath('request.status', 'approved');
-        $this->scan($this->cark)->assertStatus(422);
+        $this->scan($this->serdivan)->assertStatus(422);
+        $this->scan($this->cark)->assertOk();
     }
 
     public function test_reward_rejection_expiration_and_reversal(): void
     {
-        $this->customer->stamps = 10;
-        $this->customer->save();
+        $this->setStamps(10);
         $this->login($this->customer);
         $this->scan()->assertStatus(422);
 
-        $id = $this->scan($this->cark, 'reward')->assertOk()->json('request.id');
-        $this->login($this->otherCashier);
+        $id = $this->scan($this->serdivan, 'reward')->assertOk()->json('request.id');
+        $this->login($this->cashier);
         $this->postJson("/api/panel/requests/$id", ['decision' => 'approve'])->assertOk();
         $this->assertSame(0, $this->customer->fresh()->stamps);
 
@@ -135,9 +151,7 @@ class LoyaltyTest extends TestCase
         $this->post("/panel/islemler/{$transaction->id}/geri-al", ['reason' => 'Yanlış işlem'])->assertRedirect();
         $this->assertSame(10, $this->customer->fresh()->stamps);
 
-        $this->customer->refresh();
-        $this->customer->stamps = 2;
-        $this->customer->save();
+        $this->setStamps(2);
 
         $this->login($this->customer);
         $id = $this->scan()->json('request.id');
@@ -203,13 +217,72 @@ class LoyaltyTest extends TestCase
             $this->get($url)->assertOk();
         }
 
+        $this->post('/panel/musteriler/'.$this->customer->id, ['action' => 'toggle'])->assertForbidden();
+        $mainAdmin = $this->user('main.admin', 'admin');
+        $this->login($mainAdmin);
         $this->post('/panel/musteriler/'.$this->customer->id, ['action' => 'toggle'])->assertRedirect();
         $this->assertFalse($this->customer->fresh()->is_active);
 
         $this->login($this->cashier);
-        $this->get('/panel')->assertOk();
+        $this->get('/panel')->assertOk()
+            ->assertSee('Bugünkü damgalar')
+            ->assertDontSee('Toplam müşteri')
+            ->assertDontSee('Şubeler ve QR kodlar');
         $this->get('/panel/musteriler')->assertForbidden();
+        $this->get('/panel/subeler')->assertForbidden();
+        $this->get('/panel/subeler/'.$this->serdivan->id.'/yazdir')->assertForbidden();
         $this->get('/panel/subeler/'.$this->cark->id.'/yazdir')->assertForbidden();
+
+        $otherAdmin = $this->user('cark.admin', 'admin', $this->cark->id);
+        $this->login($this->admin);
+        $this->get('/panel/subeler/'.$this->cark->id.'/yazdir')->assertForbidden();
+        $this->post('/panel/subeler/'.$this->cark->id, [
+            'name' => 'Çark',
+            'is_active' => '1',
+        ])->assertForbidden();
+        $this->get('/panel/calisanlar')->assertOk()->assertDontSee('@cark');
+
+        $this->login($otherAdmin);
+        $this->get('/panel')->assertOk()->assertSee('Çark')->assertDontSee('Serdivan yöneticisi');
+        $this->get('/panel/subeler')->assertOk()->assertSee('Mackbear Çark')->assertDontSee('Mackbear Serdivan');
+        $this->get('/panel/subeler/'.$this->serdivan->id.'/yazdir')->assertForbidden();
+
+        $this->customer->is_active = true;
+        $this->customer->save();
+        $this->login($this->customer);
+        $id = $this->scan($this->cark)->assertOk()->json('request.id');
+        $this->login($this->otherCashier);
+        $this->postJson("/api/panel/requests/$id", ['decision' => 'approve'])->assertOk();
+        $transaction = LoyaltyTransaction::where('branch_id', $this->cark->id)->firstOrFail();
+        $this->login($this->admin);
+        $this->post("/panel/islemler/{$transaction->id}/geri-al", ['reason' => 'Yanlış işlem'])->assertForbidden();
+        $this->assertSame(1, $this->customer->fresh()->stamps);
+    }
+
+    public function test_admin_dashboard_shows_membership_totals_and_charts(): void
+    {
+        $this->setStamps(8);
+
+        $this->login($this->admin);
+        $this->get('/panel')->assertOk()
+            ->assertSee('Toplam müşteri')
+            ->assertSee('Bu ay yeni üye')
+            ->assertSee('Son 14 gün damgalar')
+            ->assertSee('Son 14 gün yeni müşteriler')
+            ->assertSee('Şube performansı')
+            ->assertSee('Musteri Test')
+            ->assertSee('Şubeler ve QR kodlar')
+            ->assertSee('Mackbear · Serdivan')
+            ->assertSee('Serdivan yöneticisi')
+            ->assertDontSee('Tüm şubeler')
+            ->assertDontSee('Çark yöneticisi');
+        $this->get('/panel/subeler')->assertOk()
+            ->assertSee('Şube ve QR kod')
+            ->assertSee('Serdivan')
+            ->assertDontSee('Mackbear Çark');
+        $this->get('/panel')->assertOk()
+            ->assertSee('panel-skeleton', false)
+            ->assertSee('panel-nav.js', false);
     }
 
     private function registrationData(string $username): array
@@ -312,6 +385,43 @@ class LoyaltyTest extends TestCase
             ->assertSee('tel:+905551112233', false)
             ->assertSee('Her gün 09:00 – 22:00')
             ->assertSee('@mackbear.serdivan');
+    }
+
+    public function test_manual_reward_request_requires_approval_and_is_only_available_in_test_environments(): void
+    {
+        $this->login($this->customer);
+        $goal = (int) $this->serdivan->loyaltySettings()->stamp_goal;
+        $this->setStamps($goal - 1);
+
+        $this->postJson('/api/customer/test-request', ['branch_id' => $this->serdivan->id, 'type' => 'reward'])
+            ->assertUnprocessable();
+        $this->postJson('/api/customer/test-request', ['branch_id' => $this->serdivan->id, 'type' => 'invalid'])
+            ->assertUnprocessable()->assertJsonValidationErrors('type');
+        $this->assertDatabaseCount('loyalty_requests', 0);
+
+        $this->setStamps($goal);
+        $this->get('/damgalarim')->assertOk()->assertSee('manual-reward-button');
+
+        $this->app['env'] = 'production';
+        $this->get('/damgalarim')->assertOk()->assertDontSee('manual-reward-button');
+        $this->withSession(['_token' => 'test-token'])->withHeader('X-CSRF-TOKEN', 'test-token')
+            ->postJson('/api/customer/test-request', ['branch_id' => $this->serdivan->id, 'type' => 'reward'])->assertNotFound();
+        $this->app['env'] = 'testing';
+
+        $id = $this->postJson('/api/customer/test-request', ['branch_id' => $this->serdivan->id, 'type' => 'reward'])
+            ->assertOk()->assertJsonPath('request.status', 'pending')
+            ->assertJsonPath('request.type', 'reward')->json('request.id');
+        $this->assertSame($goal, BranchStamp::balance($this->customer->id, $this->serdivan->id));
+
+        $this->login($this->cashier);
+        $this->postJson("/api/panel/requests/$id", ['decision' => 'approve'])->assertOk();
+        $this->assertSame(0, BranchStamp::balance($this->customer->id, $this->serdivan->id));
+        $this->assertDatabaseHas('loyalty_transactions', [
+            'user_id' => $this->customer->id,
+            'branch_id' => $this->serdivan->id,
+            'type' => 'reward',
+            'amount' => -$goal,
+        ]);
     }
 
     public function test_manual_request_sends_stamp_request_for_approval_only_in_test_environments(): void

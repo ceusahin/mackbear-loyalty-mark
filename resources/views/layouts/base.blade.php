@@ -12,11 +12,16 @@
     <meta name="apple-mobile-web-app-title" content="Mackbear Club">
     <meta name="application-name" content="Mackbear Club">
     <title>@yield('title', 'Sadakat Kartı') | Mackbear Club</title>
-    <link rel="manifest" href="{{ url('/manifest.webmanifest') }}?v=2">
+    <link rel="manifest" href="{{ url('/manifest.webmanifest') }}?v=3">
+    <script>
+        if (['standalone', 'fullscreen', 'minimal-ui', 'window-controls-overlay'].some(mode => window.matchMedia('(display-mode: ' + mode + ')').matches) || window.navigator.standalone === true) {
+            document.documentElement.classList.add('pwa-app');
+        }
+    </script>
     <link rel="icon" type="image/png" href="{{ asset('assets/brand/favicon.png') }}?v=2">
     <link rel="apple-touch-icon" href="{{ asset('assets/brand/apple-touch-icon.png') }}?v=2">
     <link rel="stylesheet" href="{{ asset('assets/css/fonts.css') }}">
-    <link rel="stylesheet" href="{{ asset('assets/css/app.css') }}?v=21">
+    <link rel="stylesheet" href="{{ asset('assets/css/app.css') }}?v=29">
     @stack('head')
 </head>
 <body class="@yield('body')">
@@ -44,13 +49,13 @@
             'login' => route('login'),
             'register' => route('register'),
             'panelLogin' => route('panel.login'),
-            'customer' => auth()->check() && auth()->user()->role === 'customer',
+            'customer' => ! request()->attributes->get('initial_database_setup') && auth()->check() && auth()->user()->role === 'customer',
             'persist' => route('customer.persist'),
             'decoder' => asset('assets/vendor/jsQR.js'),
         ]) }};
     </script>
-    <script src="{{ asset('assets/js/app.js') }}?v=2" defer></script>
-    <script src="{{ asset('assets/js/page-transition.js') }}?v=1" defer></script>
+    <script src="{{ asset('assets/js/app.js') }}?v=4" defer></script>
+    <script src="{{ asset('assets/js/page-transition.js') }}?v=2" defer></script>
     @stack('scripts')
 </body>
 </html>
