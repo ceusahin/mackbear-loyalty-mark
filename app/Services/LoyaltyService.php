@@ -1,0 +1,288 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\AuditLog;
+use App\Models\Branch;
+use App\Models\LoyaltyRequest;
+use App\Models\LoyaltySetting;
+use App\Models\LoyaltyTransaction;
+use App\Models\User;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+class LoyaltyService
+{
+    private function fail(string $message): never
+    {
+        throw ValidationException::withMessages(['loyalty' => $message]);
+    }
+
+    public function expire(): void
+    {
+        $expired = LoyaltyRequest::where('status', 'pending')->where('expires_at', '<=', now());
+        if ($expired->exists()) {
+            DB::transaction(function () {
+                LoyaltySetting::lock();
+                $this->expireLocked();
+            }, 3);
+        }
+    }
+
+    private function expireLocked(): void
+    {
+        LoyaltyRequest::where('status', 'pending')->where('expires_at', '<=', now())->update([
+            'status' => 'expired',
+            'pending_user_id' => null,
+            'resolved_at' => now(),
+            'updated_at' => now(),
+        ]);
+    }
+
+    public function resolveQr(string $content, Request $request): Branch
+    {
+        $parts = parse_url(trim($content));
+        $path = $parts['path'] ?? '';
+        $basePath = rtrim($request->getBaseUrl(), '/');
+
+        $validHost = isset($parts['host'])
+            && strtolower($parts['host']) === strtolower($request->getHost())
+            && in_array(strtolower($parts['scheme'] ?? ''), ['http', 'https'], true);
+
+        $expectedPort = $request->getPort();
+        $actualPort = $parts['port'] ?? (($parts['scheme'] ?? '') === 'https' ? 443 : 80);
+
+        // Accept the configured public URL as well, including when TLS terminates at a proxy.
+        $configured = parse_url((string) config('app.url')) ?: [];
+        $matchesConfigured = isset($parts['host'], $configured['host'])
+            && strtolower($parts['host']) === strtolower($configured['host'])
+            && ($parts['port'] ?? null) === ($configured['port'] ?? null)
+            && in_array(strtolower($parts['scheme'] ?? ''), ['http', 'https'], true);
+
+        $matchesCurrent = $validHost && (int) $actualPort === (int) $expectedPort;
+        if (! $matchesCurrent && $validHost && $request->isSecure() === false) {
+            // cPanel may terminate HTTPS before forwarding the request to PHP.
+            $matchesCurrent = ($parts['scheme'] ?? '') === 'https'
+                && ! isset($parts['port']) && in_array((int) $expectedPort, [80, 443], true);
+        }
+
+        if ((! $matchesCurrent && ! $matchesConfigured)
+            || ! preg_match('#^'.preg_quote($basePath, '#').'/q/([A-Za-z0-9]{16,64})/?$#', $path, $matches)) {
+            $this->fail('Bu QR kod bir Mackbear şubesine ait değil. Kasadaki Mackbear QR kodunu okutun.');
+        }
+
+        $branch = Branch::where('qr_token', $matches[1])->where('is_active', true)->first();
+        if (! $branch) {
+            $this->fail('Bu QR kod geçersiz veya şube şu anda kapalı.');
+        }
+
+        return $branch;
+    }
+
+    public function create(User $customer, Branch $branch, string $type): LoyaltyRequest
+    {
+        return DB::transaction(function () use ($customer, $branch, $type) {
+            $settings = LoyaltySetting::lock();
+            $this->expireLocked();
+            $customer = User::whereKey($customer->id)->lockForUpdate()->firstOrFail();
+            $branch = Branch::findOrFail($branch->id);
+
+            if (! $customer->is_active || $customer->role !== 'customer') {
+                $this->fail('Bu hesapla damga işlemi yapılamıyor.');
+            }
+            if (! $branch->is_active) {
+                $this->fail('Bu şube şu anda aktif değil.');
+            }
+
+            $pending = LoyaltyRequest::where('pending_user_id', $customer->id)->first();
+            if ($pending) {
+                if ($pending->branch_id === $branch->id && $pending->type === $type) {
+                    return $pending;
+                }
+                $this->fail('Zaten onay bekleyen bir isteğiniz var. Önce o isteği tamamlayın veya iptal edin.');
+            }
+
+            if ($type === 'stamp') {
+                if ($customer->stamps >= $settings->stamp_goal) {
+                    $this->fail('Damga kartınız dolu. Yeni damga almadan önce ödülünüzü kullanabilirsiniz.');
+                }
+                if ($settings->cooldown_seconds > 0) {
+                    $last = LoyaltyTransaction::where('user_id', $customer->id)
+                        ->where('type', 'stamp')
+                        ->whereDoesntHave('reversal')
+                        ->latest('id')->first();
+                    if ($last) {
+                        $elapsed = now()->getTimestamp() - $last->created_at->getTimestamp();
+                        if ($elapsed < $settings->cooldown_seconds) {
+                            $wait = $settings->cooldown_seconds - $elapsed;
+                            $this->fail("Yeni bir damga için {$wait} saniye sonra tekrar deneyin.");
+                        }
+                    }
+                }
+            } elseif ($type === 'reward') {
+                if ($customer->stamps < $settings->stamp_goal) {
+                    $this->fail('Ödül kullanmak için yeterli damganız yok.');
+                }
+            } else {
+                $this->fail('Geçersiz işlem.');
+            }
+
+            LoyaltyRequest::where('user_id', $customer->id)->whereNull('seen_at')->update(['seen_at' => now()]);
+
+            return LoyaltyRequest::create([
+                'user_id' => $customer->id,
+                'branch_id' => $branch->id,
+                'type' => $type,
+                'status' => 'pending',
+                'pending_user_id' => $customer->id,
+                'stamp_cost' => $type === 'reward' ? $settings->stamp_goal : 1,
+                'reward_name' => $type === 'reward' ? $settings->reward_name : null,
+                'expires_at' => now()->addMinutes($settings->request_ttl_minutes),
+            ]);
+        }, 3);
+    }
+
+    public function authorizeStaff(User $staff, int $branchId): void
+    {
+        abort_unless(
+            $staff->is_active && ($staff->isAdmin()
+                || ($staff->role === 'cashier' && (int) $staff->branch_id === $branchId && $staff->branch?->is_active)),
+            403,
+            'Bu şubenin işlemleri için yetkiniz yok.'
+        );
+    }
+
+    public function decide(User $staff, int $id, bool $approve, ?string $reason = null): LoyaltyRequest
+    {
+        $result = DB::transaction(function () use ($staff, $id, $approve, $reason) {
+            $settings = LoyaltySetting::lock();
+            $staff = User::findOrFail($staff->id);
+            $loyalty = LoyaltyRequest::findOrFail($id);
+            $this->authorizeStaff($staff, (int) $loyalty->branch_id);
+
+            if ($loyalty->status !== 'pending') {
+                $this->fail('Bu istek daha önce sonuçlandırılmış.');
+            }
+
+            if ($loyalty->expires_at->lessThanOrEqualTo(now())) {
+                $this->expireLocked();
+
+                return null;
+            }
+
+            $customer = User::whereKey($loyalty->user_id)->lockForUpdate()->firstOrFail();
+
+            if ($approve) {
+                if (! $customer->is_active || $customer->role !== 'customer') {
+                    $this->fail('Müşteri hesabı aktif değil.');
+                }
+                if (! $loyalty->branch->is_active) {
+                    $this->fail('Bu şube aktif değil.');
+                }
+
+                if ($loyalty->type === 'stamp') {
+                    if ($customer->stamps >= $settings->stamp_goal) {
+                        $this->fail('Müşterinin damga kartı dolu.');
+                    }
+                    $amount = 1;
+                    $description = '1 damga eklendi';
+                } else {
+                    if ($customer->stamps < $loyalty->stamp_cost) {
+                        $this->fail('Müşterinin yeterli damgası yok.');
+                    }
+                    $amount = -$loyalty->stamp_cost;
+                    $description = 'Ödül kullanıldı: '.$loyalty->reward_name;
+                }
+
+                $customer->stamps = $customer->stamps + $amount;
+                $customer->save();
+
+                LoyaltyTransaction::create([
+                    'user_id' => $customer->id,
+                    'branch_id' => $loyalty->branch_id,
+                    'actor_id' => $staff->id,
+                    'loyalty_request_id' => $loyalty->id,
+                    'type' => $loyalty->type,
+                    'amount' => $amount,
+                    'balance_after' => $customer->stamps,
+                    'description' => $description,
+                ]);
+            }
+
+            $loyalty->update([
+                'status' => $approve ? 'approved' : 'rejected',
+                'pending_user_id' => null,
+                'handled_by' => $staff->id,
+                'reason' => $approve ? null : $reason,
+                'resolved_at' => now(),
+            ]);
+
+            return $loyalty;
+        }, 3);
+
+        if (! $result) {
+            $this->fail('İsteğin süresi dolmuş.');
+        }
+
+        return $result;
+    }
+
+    public function cancel(User $customer, int $id): void
+    {
+        DB::transaction(function () use ($customer, $id) {
+            LoyaltySetting::lock();
+            $loyalty = LoyaltyRequest::where('user_id', $customer->id)->findOrFail($id);
+            if ($loyalty->status !== 'pending') {
+                $this->fail('Bu istek daha önce sonuçlandırılmış.');
+            }
+            $loyalty->update([
+                'status' => 'cancelled',
+                'pending_user_id' => null,
+                'resolved_at' => now(),
+                'seen_at' => now(),
+            ]);
+        }, 3);
+    }
+
+    public function reverse(User $admin, int $id, string $reason): void
+    {
+        abort_unless($admin->isAdmin(), 403);
+
+        DB::transaction(function () use ($admin, $id, $reason) {
+            LoyaltySetting::lock();
+            $transaction = LoyaltyTransaction::findOrFail($id);
+            if ($transaction->type === 'reversal' || $transaction->reversal()->exists()) {
+                $this->fail('Bu işlem geri alınamaz veya daha önce geri alınmış.');
+            }
+            if (LoyaltyRequest::where('pending_user_id', $transaction->user_id)->exists()) {
+                $this->expireLocked();
+                if (LoyaltyRequest::where('pending_user_id', $transaction->user_id)->exists()) {
+                    $this->fail('Müşterinin bekleyen isteği sonuçlandıktan sonra tekrar deneyin.');
+                }
+            }
+
+            $customer = User::whereKey($transaction->user_id)->lockForUpdate()->firstOrFail();
+            $amount = -$transaction->amount;
+            $balance = $customer->stamps + $amount;
+            if ($balance < 0) {
+                $this->fail('Bu damgalar kullanıldığı için işlem geri alınamıyor.');
+            }
+
+            $customer->stamps = $balance;
+            $customer->save();
+
+            LoyaltyTransaction::create([
+                'user_id' => $customer->id,
+                'branch_id' => $transaction->branch_id,
+                'actor_id' => $admin->id,
+                'reversed_transaction_id' => $transaction->id,
+                'type' => 'reversal',
+                'amount' => $amount,
+                'balance_after' => $balance,
+                'description' => mb_substr('Düzeltme: '.$reason, 0, 255),
+            ]);
+            AuditLog::record($admin, 'transaction.reverse', "#{$transaction->id} numaralı işlem geri alındı. {$reason}");
+        }, 3);
+    }
+}

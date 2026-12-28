@@ -1,0 +1,4 @@
+<label class="field"><span>Telefon <em>(isteğe bağlı)</em></span><input type="tel" name="phone" value="{{ $branch?->phone }}" maxlength="30" placeholder="+90 5XX XXX XX XX"></label>
+<label class="field"><span>Instagram <em>(isteğe bağlı)</em></span><input name="instagram" value="{{ $branch?->instagram }}" maxlength="255" placeholder="@kullaniciadi veya profil bağlantısı" autocapitalize="none"></label>
+<label class="field"><span>Çalışma saatleri <em>(isteğe bağlı)</em></span><input name="working_hours" value="{{ $branch?->working_hours }}" maxlength="120" placeholder="Her gün 09:00 – 23:00"></label>
+<label class="field"><span>Web sitesi <em>(isteğe bağlı)</em></span><input type="url" name="website" value="{{ $branch?->website }}" maxlength="255" placeholder="https://..."></label>
