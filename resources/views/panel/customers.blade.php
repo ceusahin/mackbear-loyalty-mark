@@ -1,7 +1,7 @@
 @extends('layouts.panel')
 @section('title', 'Müşteriler')
 @section('panel')
-<div class="page-heading"><div><span class="eyebrow">MACKBEAR CLUB</span><h1>Müşteriler</h1><p class="muted">{{ auth()->user()->isMainAdmin() ? 'Tüm müşterileri ve şubelerdeki damga bakiyelerini yönetin.' : auth()->user()->branch?->name.' şubesindeki müşterileri ve damgalarını yönetin.' }}</p></div></div>
+<div class="page-heading"><div><span class="eyebrow">MACKBEAR CLUB</span><h1>Müşteriler</h1><p class="muted">{{ auth()->user()->isMainAdmin() ? 'Tüm müşterileri ve ortak damga kartlarını yönetin.' : auth()->user()->branch?->name.' şubesindeki müşterileri ve damgalarını yönetin.' }}</p></div></div>
 
 <details class="surface panel-card create-details" @if($errors->has('username')) open @endif>
 <summary class="btn outline"><x-icon name="plus" /> Şubeye müşteri ekle</summary>
@@ -38,27 +38,30 @@
 <td><div class="table-user"><span class="avatar small">{{ $c->initials() }}</span><div><strong>{{ $c->name }}</strong><small>{{ '@'.$c->username }}</small></div></div></td>
 <td class="nowrap">{{ $c->email ?? '—' }}</td>
 <td>
-@forelse($c->branchStamps as $card)
-<div class="nowrap"><strong>{{ $card->stamps }}</strong> @if(auth()->user()->isMainAdmin())<small class="muted">· {{ $card->branch->name }}</small>@endif</div>
-@empty
-<strong>0</strong>
-@endforelse
+<strong>{{ (int) $c->stamps }}</strong>
 </td>
 <td class="nowrap">{{ $c->created_at->format('d.m.Y') }}</td>
 <td><span class="badge {{ $c->is_active ? '' : 'muted-badge' }}">{{ $c->is_active ? 'Aktif' : 'Pasif' }}</span></td>
 <td><details class="row-details"><summary class="text-button">Düzenle</summary>
 <div class="customer-manage">
-@foreach($c->branchStamps as $card)
+@php($adjustmentCard = $c->branchStamps->first())
+@if($adjustmentCard || (auth()->user()->isMainAdmin() && $branches->isNotEmpty()))
 <form method="POST" action="{{ route('panel.customers.stamps', $c->id) }}" class="stamp-adjust-form">
 @csrf
-<input type="hidden" name="branch_id" value="{{ $card->branch_id }}">
-<input type="hidden" name="current_stamps" value="{{ $card->stamps }}">
-<strong>{{ $card->branch->name }} damgaları</strong>
-<label class="field"><span>Yeni damga sayısı</span><input type="number" name="stamps" min="0" max="{{ max($card->stamps, (int) $card->branch->loyaltySettings($defaultSettings)->stamp_goal) }}" value="{{ $card->stamps }}" required></label>
+@if($adjustmentCard)
+<input type="hidden" name="branch_id" value="{{ $adjustmentCard->branch_id }}">
+@else
+<label class="field"><span>İşlemin kaydedileceği şube</span><select name="branch_id" required>
+@foreach($branches as $b)<option value="{{ $b->id }}">{{ $b->name }}</option>@endforeach
+</select></label>
+@endif
+<input type="hidden" name="current_stamps" value="{{ (int) $c->stamps }}">
+<strong>Ortak damga kartı</strong>
+<label class="field"><span>Yeni damga sayısı</span><input type="number" name="stamps" min="0" max="{{ max((int) $c->stamps, (int) $defaultSettings->stamp_goal) }}" value="{{ (int) $c->stamps }}" required></label>
 <label class="field"><span>Düzeltme nedeni</span><input name="reason" minlength="3" maxlength="200" placeholder="Örn. eksik verilen damga" required></label>
 <button class="btn primary small" type="submit">Damgaları güncelle</button>
 </form>
-@endforeach
+@endif
 @if(auth()->user()->isMainAdmin())
 <form method="POST" action="{{ route('panel.customers.update', $c->id) }}" class="inline-form">@csrf<input type="hidden" name="action" value="password"><input type="password" name="password" minlength="8" maxlength="72" placeholder="Yeni şifre" aria-label="Yeni şifre" autocomplete="new-password" required><button class="btn outline small">Şifreyi sıfırla</button></form>
 <form method="POST" action="{{ route('panel.customers.update', $c->id) }}" data-confirm="Müşterinin hesap durumu değiştirilsin mi?">@csrf<input type="hidden" name="action" value="toggle"><button class="btn danger-outline small" type="submit">{{ $c->is_active ? 'Hesabı pasifleştir' : 'Hesabı etkinleştir' }}</button></form>

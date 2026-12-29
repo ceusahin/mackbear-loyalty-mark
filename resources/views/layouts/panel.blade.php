@@ -104,6 +104,6 @@ window.PanelConfig = {{ \Illuminate\Support\Js::from([
 </script>
 <script src="{{ asset('assets/vendor/qrcode.js') }}" defer></script>
 <script src="{{ asset('assets/js/qr.js') }}?v=2" defer></script>
-<script src="{{ asset('assets/js/panel.js') }}?v=7" defer></script>
-<script src="{{ asset('assets/js/panel-nav.js') }}?v=1" defer></script>
+<script src="{{ asset('assets/js/panel.js') }}?v=8" defer></script>
+<script src="{{ asset('assets/js/panel-nav.js') }}?v=2" defer></script>
 @endpush

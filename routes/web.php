@@ -48,7 +48,6 @@ Route::middleware('auth')->group(function () {
         Route::get('/damgalarim', [CustomerController::class, 'stamps'])->name('customer.stamps');
         Route::get('/damgalarim/gecmis', [CustomerController::class, 'history'])->name('customer.history');
         Route::get('/profil', [ProfileController::class, 'show'])->name('customer.profile');
-        Route::post('/profil/varsayilan-sube', [ProfileController::class, 'updateDefaultBranch'])->name('customer.profile.default-branch');
 
         Route::prefix('api/customer')->group(function () {
             Route::get('/state', [CustomerController::class, 'state'])->name('customer.state');

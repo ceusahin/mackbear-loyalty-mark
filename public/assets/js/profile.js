@@ -1,4 +1,5 @@
 (() => {
+  function initialize() {
     const editors = document.querySelectorAll('.account-editor');
 
     editors.forEach(editor => {
@@ -16,4 +17,7 @@
             editor.querySelector('summary').focus();
         });
     });
+  }
+  initialize();
+  document.addEventListener('customer:navigated', initialize);
 })();

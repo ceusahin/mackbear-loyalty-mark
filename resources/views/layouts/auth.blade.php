@@ -42,6 +42,6 @@
 @endsection
 
 @push('scripts')
-<script src="{{ asset('assets/js/register.js') }}?v=4" defer></script>
+<script src="{{ asset('assets/js/register.js') }}?v=5" defer></script>
 <script src="{{ asset('assets/js/auth-transition.js') }}?v=1" defer></script>
 @endpush

@@ -75,8 +75,8 @@ php scripts/package.php
 
 ## Çalışma kuralları
 
-- Müşteriler tek hesapla giriş yapar; damgalar her şubede ayrı birikir.
-- Varsayılan olarak 10 damga, 1 ücretsiz içecek kazandırır. Ana yönetici tüm şubelerin, şube yöneticisi kendi şubesinin kurallarını değiştirebilir.
+- Müşteriler tek hesapla giriş yapar ve tüm şubelerde ortak bir damga kartı kullanır. QR kodla gönderilen onay isteği, kodu okutulan şubenin paneline düşer.
+- Varsayılan olarak 10 damga, 1 ücretsiz içecek kazandırır. Yeni müşteri hesapları varsayılan olarak 2 başlangıç damgasıyla açılır. Ödül kullanıldıktan sonra kart yine bu başlangıç damgasına döner. Ortak kartın kurallarını ve başlangıç damgasını ana yönetici değiştirir.
 - Onay istekleri varsayılan olarak 5 dakika geçerlidir.
 - Kasa paneli ve müşteri ekranı kısa aralıklarla sunucuyu kontrol eder; ek bir WebSocket servisi gerekmez.
 - iPhone'da ana ekrana eklenen PWA, Safari'den ayrı oturum kullanabilir. Bu durumda müşteri PWA içinde bir kez giriş yapar.

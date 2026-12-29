@@ -73,7 +73,7 @@ foreach ($files as $file) {
 }
 
 $now = date('Y-m-d H:i:s');
-$out .= "\nINSERT INTO `loyalty_settings` (`id`, `stamp_goal`, `reward_name`, `request_ttl_minutes`, `cooldown_seconds`, `created_at`, `updated_at`) VALUES (1, 10, '1 ücretsiz içecek', 5, 60, '$now', '$now');\n";
+$out .= "\nINSERT INTO `loyalty_settings` (`id`, `stamp_goal`, `starting_stamps`, `reward_name`, `request_ttl_minutes`, `cooldown_seconds`, `created_at`, `updated_at`) VALUES (1, 10, 2, '1 ücretsiz içecek', 5, 60, '$now', '$now');\n";
 
 $branches = [
     ['Serdivan', 'serdivan', 'Kemalpaşa, Bağlar Cd. 96/1, Serdivan / Sakarya', '+90 554 744 11 45', 'NULL'],

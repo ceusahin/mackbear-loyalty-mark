@@ -31,16 +31,15 @@ class CustomerController extends Controller
             'type' => ['nullable', 'in:stamp,reward'],
         ]);
         $type = $filters['type'] ?? null;
-        $branch = $type ? self::displayBranch($request) : null;
-
         $transactions = LoyaltyTransaction::with('branch')
             ->where('user_id', $request->user()->id)
-            ->when($type, fn ($q) => $q->where('branch_id', $branch?->id)
-                ->where('type', $type)
+            ->when($type === 'stamp', fn ($q) => $q->whereIn('type', LoyaltyTransaction::STAMP_TYPES)
+                ->whereDoesntHave('reversal'))
+            ->when($type === 'reward', fn ($q) => $q->where('type', 'reward')
                 ->whereDoesntHave('reversal'))
             ->latest('id')->get();
 
-        return view('customer.history', compact('transactions', 'type', 'branch'));
+        return view('customer.history', compact('transactions', 'type'));
     }
 
     public function state(Request $request)
@@ -85,24 +84,21 @@ class CustomerController extends Controller
 
         $branch = self::displayBranch($request);
 
-        $settings = $branch ? $branch->loyaltySettings($defaults) : $defaults;
+        $settings = $defaults;
         $branchId = $branch?->id;
 
         return [
             'branch_id' => $branchId,
             'branch_name' => $branch?->name,
-            'stamps' => $branchId ? BranchStamp::balance($user->id, $branchId) : 0,
+            'stamps' => (int) $user->stamps,
             'goal' => (int) $settings->stamp_goal,
             'reward_name' => $settings->reward_name,
             'total_stamps' => (int) LoyaltyTransaction::where('user_id', $user->id)
-                ->where('branch_id', $branchId)
-                ->where('type', 'stamp')->whereDoesntHave('reversal')->sum('amount'),
+                ->whereIn('type', LoyaltyTransaction::STAMP_TYPES)->whereDoesntHave('reversal')->sum('amount'),
             'total_rewards' => LoyaltyTransaction::where('user_id', $user->id)
-                ->where('branch_id', $branchId)
                 ->where('type', 'reward')->whereDoesntHave('reversal')->count(),
             'request' => $latest?->toPayload(),
             'transactions' => LoyaltyTransaction::with('branch')->where('user_id', $user->id)
-                ->where('branch_id', $branchId)
                 ->latest('id')->limit(3)->get()->map->toPayload()->values()->all(),
         ];
     }

@@ -94,9 +94,7 @@ class PanelController extends Controller
     {
         $defaults = LoyaltySetting::current();
         $branchId = $this->selectedBranchId($request);
-        $settings = $branchId !== null
-            ? Branch::findOrFail($branchId)->loyaltySettings($defaults)
-            : $defaults;
+        $settings = $defaults;
         $goal = (int) $settings->stamp_goal;
 
         $cards = BranchStamp::query()
@@ -121,21 +119,9 @@ class PanelController extends Controller
         $customerTotal = (clone $customers)->count();
         $activeCustomers = (clone $customers)->where('is_active', true)->count();
 
-        $readyCustomers = [];
-        $nearCustomers = [];
-        $stampBalance = 0;
-        foreach ($branches as $branch) {
-            $branchGoal = (int) $branch->loyaltySettings($defaults)->stamp_goal;
-            $branchCards = BranchStamp::query()->where('branch_id', $branch->id)
-                ->whereHas('customer', fn ($q) => $q->where('role', 'customer'));
-            $stampBalance += (int) (clone $branchCards)->sum('stamps');
-            foreach ((clone $branchCards)->where('stamps', '>=', $branchGoal)->pluck('user_id') as $id) {
-                $readyCustomers[$id] = true;
-            }
-            foreach ((clone $branchCards)->where('stamps', '>=', max($branchGoal - 2, 1))->where('stamps', '<', $branchGoal)->pluck('user_id') as $id) {
-                $nearCustomers[$id] = true;
-            }
-        }
+        $stampBalance = (int) (clone $customers)->sum('stamps');
+        $readyCustomers = (clone $customers)->where('stamps', '>=', $goal)->count();
+        $nearCustomers = (clone $customers)->where('stamps', '>=', max($goal - 2, 1))->where('stamps', '<', $goal)->count();
 
         $newToday = $firstVisits->filter(fn ($at) => $at >= $today)->count();
         $newWeek = $firstVisits->filter(fn ($at) => $at >= $weekStart)->count();
@@ -234,13 +220,6 @@ class PanelController extends Controller
             ->sortBy(fn (User $member) => array_search($member->id, $recentIds, true))
             ->values();
 
-        if ($branchId !== null) {
-            $recentBalances = BranchStamp::where('branch_id', $branchId)->whereIn('user_id', $recentIds)->pluck('stamps', 'user_id');
-            foreach ($recentMembers as $member) {
-                $member->stamps = (int) ($recentBalances[$member->id] ?? 0);
-            }
-        }
-
         return [
             'is_global' => $branchId === null,
             'customers' => $customerTotal,
@@ -248,10 +227,10 @@ class PanelController extends Controller
             'new_today' => $newToday,
             'new_week' => $newWeek,
             'new_month' => $newMonth,
-            'ready_for_reward' => count($readyCustomers),
-            'near_reward' => count($nearCustomers),
+            'ready_for_reward' => $readyCustomers,
+            'near_reward' => $nearCustomers,
             'avg_stamps' => $customerTotal > 0 ? round($stampBalance / $customerTotal, 1) : 0,
-            'stamps_total' => (int) (clone $allTx)->where('type', 'stamp')->sum('amount'),
+            'stamps_total' => (int) (clone $allTx)->whereIn('type', LoyaltyTransaction::STAMP_TYPES)->sum('amount'),
             'rewards_total' => (clone $allTx)->where('type', 'reward')->count(),
             'pending' => $pending,
             'stamp_goal' => $goal,
@@ -273,9 +252,6 @@ class PanelController extends Controller
             ->orderBy('id')->get();
 
         $settings = LoyaltySetting::current();
-        if (! $user->isMainAdmin()) {
-            $settings = $user->branch->loyaltySettings($settings);
-        }
 
         return response()->json([
             'requests' => $requests->map->toPayload()->values(),
@@ -301,7 +277,7 @@ class PanelController extends Controller
         $request->validate([
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d'],
-            'type' => ['nullable', 'in:stamp,reward,reversal,adjustment'],
+            'type' => ['nullable', 'in:stamp,starting,reward,reversal,adjustment'],
             'q' => ['nullable', 'string', 'max:100'],
         ]);
 
@@ -693,10 +669,9 @@ class PanelController extends Controller
         $branch = $branchId !== null ? Branch::findOrFail($branchId) : null;
 
         return view('panel.settings', [
-            'settings' => $branch ? $branch->loyaltySettings($defaults) : $defaults,
+            'settings' => $defaults,
             'branch' => $branch,
             'branches' => $branches,
-            'branchSettings' => $branches->mapWithKeys(fn (Branch $item) => [$item->id => $item->loyaltySettings($defaults)]),
             'logs' => $this->scope(AuditLog::with('actor'), $request)->latest('id')->paginate(20)->withQueryString(),
         ]);
     }
@@ -704,55 +679,30 @@ class PanelController extends Controller
     public function saveSettings(Request $request)
     {
         $actor = $request->user();
+        abort_unless($actor->isMainAdmin(), 403, 'Ortak sadakat kartının ayarlarını yalnızca ana yönetici değiştirebilir.');
         $data = $request->validate([
-            'branch_id' => ['nullable', 'integer', Rule::exists('branches', 'id')],
-            'apply_to_all' => ['nullable', 'boolean'],
             'stamp_goal' => ['required', 'integer', 'min:2', 'max:20'],
+            'starting_stamps' => ['required', 'integer', 'min:0', 'lt:stamp_goal'],
             'reward_name' => ['required', 'string', 'max:120'],
             'request_ttl_minutes' => ['required', 'integer', 'min:1', 'max:30'],
             'cooldown_seconds' => ['required', 'integer', 'min:0', 'max:3600'],
         ]);
 
-        $branchId = isset($data['branch_id']) ? (int) $data['branch_id'] : null;
-        if (! $actor->isMainAdmin()) {
-            if ($branchId !== null) {
-                $this->authorizeOwnBranch($request, $branchId);
-            }
-            abort_if($request->boolean('apply_to_all'), 403);
-            $branchId = (int) $actor->branch_id;
-        }
-
         $values = [
             'stamp_goal' => (int) $data['stamp_goal'],
+            'starting_stamps' => (int) $data['starting_stamps'],
             'reward_name' => $data['reward_name'],
             'request_ttl_minutes' => (int) $data['request_ttl_minutes'],
             'cooldown_seconds' => (int) $data['cooldown_seconds'],
         ];
 
-        DB::transaction(function () use ($values, $request, $actor, $branchId) {
+        DB::transaction(function () use ($values, $actor): void {
             $settings = LoyaltySetting::lock();
-            $description = "Sadakat ayarları güncellendi: {$values['stamp_goal']} damga = {$values['reward_name']}.";
-
-            if ($branchId !== null) {
-                $branch = Branch::findOrFail($branchId);
-                $branch->update($values);
-                AuditLog::record($actor, 'settings.save', $branch->name.' şubesi için '.$description, $branchId);
-
-                return;
-            }
-
             $settings->update($values);
-            AuditLog::record($actor, 'settings.save', 'Genel varsayılanlar güncellendi: '.$values['stamp_goal'].' damga = '.$values['reward_name'].'.');
-
-            if ($request->boolean('apply_to_all')) {
-                foreach (Branch::orderBy('id')->get() as $branch) {
-                    $branch->update($values);
-                    AuditLog::record($actor, 'settings.save', $branch->name.' şubesi için '.$description, (int) $branch->id);
-                }
-            }
+            AuditLog::record($actor, 'settings.save', 'Tüm şubeler için sadakat ayarları güncellendi: '.$values['stamp_goal'].' damga = '.$values['reward_name'].', başlangıç damgası '.$values['starting_stamps'].'.');
         }, 3);
 
-        return redirect()->route('panel.settings', $actor->isMainAdmin() && $branchId !== null ? ['branch' => $branchId] : [])
+        return redirect()->route('panel.settings')
             ->with('success', 'Sadakat programı ayarları kaydedildi.');
     }
 }

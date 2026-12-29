@@ -188,9 +188,10 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  function bindContent() {
   [
     { button: 'manual-request-button', error: 'manual-request-error', type: 'stamp', branch: () => Number($('manual-request-branch').value) },
-    { button: 'manual-reward-button', error: 'manual-reward-error', type: 'reward', branch: () => Number(state?.branch_id) },
+    { button: 'manual-reward-button', error: 'manual-reward-error', type: 'reward', branch: () => Number($('manual-request-branch')?.value || state?.branch_id) },
   ].forEach(test => {
     $(test.button)?.addEventListener('click', async () => {
       if (currentRequest) {
@@ -218,6 +219,29 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
   });
+
+  document.querySelectorAll('.customer-main [data-branch-dialog]').forEach(button => {
+    button.addEventListener('click', () => {
+      const dialog = $(button.dataset.branchDialog);
+      if (dialog && !dialog.open) dialog.showModal();
+    });
+  });
+
+  document.querySelectorAll('.customer-main .branch-dialog').forEach(dialog => {
+    dialog.addEventListener('click', event => {
+      if (event.target !== dialog) return;
+      const rect = dialog.getBoundingClientRect();
+      if (event.clientX < rect.left || event.clientX > rect.right ||
+          event.clientY < rect.top || event.clientY > rect.bottom) {
+        dialog.close();
+      }
+    });
+  });
+
+  document.querySelectorAll('.customer-main [data-scan]').forEach(button => {
+    button.addEventListener('click', () => openScanner(button.dataset.scan));
+  });
+  }
 
   function updateTimer() {
     if (!currentRequest || currentRequest.status !== 'pending') {
@@ -309,9 +333,6 @@ document.addEventListener('DOMContentLoaded', () => {
     state = next;
 
     if ($('stamp-grid')) {
-      if ($('card-branch') && next.branch_name) {
-        $('card-branch').textContent = next.branch_name.toLocaleUpperCase('tr-TR') + ' ŞUBESİ';
-      }
       $('stamp-count').textContent = next.stamps;
       $('stamp-goal').textContent = `/ ${next.goal} damga`;
       const grid = $('stamp-grid');
@@ -432,26 +453,10 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  document.querySelectorAll('[data-branch-dialog]').forEach(button => {
-    button.addEventListener('click', () => {
-      const dialog = $(button.dataset.branchDialog);
-      if (dialog && !dialog.open) dialog.showModal();
-    });
-  });
-
-  document.querySelectorAll('.branch-dialog').forEach(dialog => {
-    dialog.addEventListener('click', event => {
-      if (event.target !== dialog) return;
-      const rect = dialog.getBoundingClientRect();
-      if (event.clientX < rect.left || event.clientX > rect.right ||
-          event.clientY < rect.top || event.clientY > rect.bottom) {
-        dialog.close();
-      }
-    });
-  });
-
   document.querySelectorAll('[data-scan]').forEach(button => {
-    button.addEventListener('click', () => openScanner(button.dataset.scan));
+    if (!button.closest('.customer-main')) {
+      button.addEventListener('click', () => openScanner(button.dataset.scan));
+    }
   });
 
   $('scanner-close').addEventListener('click', closeScanner);
@@ -501,6 +506,19 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   window.addEventListener('pagehide', stopCamera);
   window.addEventListener('pageshow', event => { if (event.persisted) poll(); });
+
+  bindContent();
+
+  document.addEventListener('customer:navigated', event => {
+    revision++;
+    const initial = event.detail?.initial;
+    if (initial) {
+      state = initial;
+    }
+    bindContent();
+    if (initial) render(initial);
+    else poll();
+  });
 
   if (state) render(state);
   else poll();

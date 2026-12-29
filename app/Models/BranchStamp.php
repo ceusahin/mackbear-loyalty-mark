@@ -31,9 +31,4 @@ class BranchStamp extends Model
             ['stamps' => 0],
         );
     }
-
-    public static function balance(int $userId, int $branchId): int
-    {
-        return (int) static::where('user_id', $userId)->where('branch_id', $branchId)->value('stamps');
-    }
 }

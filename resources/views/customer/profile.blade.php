@@ -60,35 +60,6 @@
                 </div>
             </details>
 
-            <details class="account-editor" id="profile-default-branch" @if($errors->has('default_branch_id')) open @endif>
-                <summary class="account-row">
-                    <span class="account-row-icon"><x-icon name="store" /></span>
-                    <span class="account-row-copy"><strong>Varsayılan şube</strong><small>{{ $defaultBranch ? $defaultBranch->name.' · Ana ekranda gösterilen kart' : 'Ana ekranda gösterilecek şubeyi seç' }}</small></span>
-                    <x-icon name="down" class="icon account-chevron" />
-                </summary>
-                <div class="account-editor-content">
-                    <p class="account-form-note">Ana ekranda seçtiğin şubenin damga kartı gösterilir.</p>
-                    <form method="POST" action="{{ route('customer.profile.default-branch') }}" class="form-stack">
-                        @csrf
-                        <div class="field">
-                            <label for="profile-field-default-branch">Şube</label>
-                            <select id="profile-field-default-branch" name="default_branch_id" required @error('default_branch_id') aria-invalid="true" @enderror>
-                                @if(! $defaultBranch || ! $defaultBranch->is_active)
-                                    <option value="">Şube seç</option>
-                                @endif
-                                @foreach($availableBranches as $availableBranch)
-                                    <option value="{{ $availableBranch->id }}" @selected($defaultBranch?->id === $availableBranch->id)>{{ $availableBranch->name }}</option>
-                                @endforeach
-                            </select>
-                        </div>
-                        <div class="account-form-actions">
-                            <button class="btn outline" type="button" data-profile-cancel hidden>Vazgeç</button>
-                            <button class="btn primary" type="submit"><x-icon name="check" /> Şubeyi kaydet</button>
-                        </div>
-                    </form>
-                </div>
-            </details>
-
             <details class="account-editor" id="profile-password" @if($passwordErrors) open @endif>
                 <summary class="account-row">
                     <span class="account-row-icon"><x-icon name="shield" /></span>
@@ -150,10 +121,3 @@
 </div>
 @endsection
 
-@push('head')
-<link rel="stylesheet" href="{{ asset('assets/css/profile.css') }}?v=2">
-@endpush
-
-@push('scripts')
-<script src="{{ asset('assets/js/profile.js') }}?v=1" defer></script>
-@endpush

@@ -15,7 +15,7 @@
 @endif
 <section class="greeting"><div><span class="eyebrow">MACKBEAR CLUB</span><h1>{{ $historyTitle }}</h1>
 @if ($type)
-    <p class="muted">{{ $branch?->name }} şubesi · {{ $type === 'stamp' ? $transactions->sum('amount').' damga' : $transactions->count().' ödül' }}</p>
+    <p class="muted">Tüm şubeler · {{ $type === 'stamp' ? $transactions->sum('amount').' damga' : $transactions->count().' ödül' }}</p>
 @else
     <p class="muted">Tüm şubelerdeki damga ve ödül hareketlerin.</p>
 @endif
@@ -31,7 +31,7 @@
                 <small>Tarih: <time datetime="{{ $t->created_at->toIso8601String() }}">{{ $t->created_at->format('d.m.Y H:i') }}</time></small>
                 <small>İşlem sonrası bakiye: {{ $t->balance_after }} damga</small>
             @else
-                <small>{{ $t->branch?->name }} · {{ $t->created_at->format('d.m.Y H:i') }}</small>
+                <small>{{ $t->branch?->name ?? 'Mackbear' }} · {{ $t->created_at->format('d.m.Y H:i') }}</small>
             @endif
         </div>
         <b class="amount {{ $t->amount > 0 ? 'positive' : '' }}">{{ $t->amount > 0 ? '+' : '' }}{{ $t->amount }}</b>

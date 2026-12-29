@@ -1,32 +1,30 @@
 (() => {
   const main = document.getElementById('panel-main');
-  const skeleton = document.getElementById('panel-skeleton');
-  if (!main || !skeleton) return;
+  const nav = window.MackbearNavigation;
+  if (!main || !nav) return;
 
   const sidebar = document.getElementById('sidebar');
   const backdrop = document.getElementById('sidebar-backdrop');
-  let controller = null;
-  let navigating = false;
+  let sequence = 0;
+  let currentIndex = 0;
 
-  function menuLinks() {
-    return document.querySelectorAll('.sidebar-logo, .sidebar nav a, .sidebar-bottom a');
-  }
-
-  function isPanelMenuLink(link) {
-    if (!link || link.target === '_blank' || link.hasAttribute('download')) return false;
-    const url = new URL(link.href, location.href);
+  function isPanelUrl(url) {
     if (url.origin !== location.origin) return false;
-    return url.pathname === '/panel' || url.pathname.startsWith('/panel/');
+    const path = nav.localPath(url);
+    if (path !== '/panel' && !path.startsWith('/panel/')) return false;
+    return !path.endsWith('/giris') && !path.endsWith('/yazdir') && !path.endsWith('/csv');
   }
 
   function setActive(url) {
-    const path = new URL(url, location.href).pathname.replace(/\/+$/, '') || '/';
+    const path = nav.localPath(url);
     document.querySelectorAll('.sidebar nav a').forEach(link => {
-      const linkPath = new URL(link.href, location.href).pathname.replace(/\/+$/, '') || '/';
+      const linkPath = nav.localPath(link.href);
       const active = linkPath === '/panel'
         ? path === '/panel'
         : path === linkPath || path.startsWith(linkPath + '/');
       link.classList.toggle('active', active);
+      if (active) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
     });
   }
 
@@ -35,85 +33,99 @@
     if (backdrop) backdrop.hidden = true;
   }
 
-  function showSkeleton() {
-    main.setAttribute('aria-busy', 'true');
-    main.replaceChildren(skeleton.content.cloneNode(true));
+  function order(url) {
+    const path = nav.localPath(url);
+    const links = [...document.querySelectorAll('.sidebar nav a, .sidebar-bottom a')];
+    return links.findIndex(link => {
+      const linkPath = nav.localPath(link.href);
+      return linkPath === '/panel' ? path === '/panel' : path === linkPath || path.startsWith(linkPath + '/');
+    });
   }
 
-  function wait(ms) {
-    return new Promise(resolve => setTimeout(resolve, ms));
-  }
-
-  async function load(url, { push = true } = {}) {
-    const target = new URL(url, location.href);
-    if (navigating && controller) controller.abort();
-    controller = new AbortController();
-    navigating = true;
+  async function load(url, { push = true, direction = 'forward', scroll = 0 } = {}) {
+    const id = ++sequence;
     closeMenu();
-    setActive(target.href);
-    showSkeleton();
+    nav.progress(true);
 
-    const started = Date.now();
     try {
-      const response = await fetch(target.href, {
-        credentials: 'same-origin',
-        cache: 'no-store',
-        headers: { 'X-Requested-With': 'XMLHttpRequest' },
-        signal: controller.signal,
-      });
+      const page = await nav.fetchPage(url, { panel: true });
+      if (id !== sequence) return;
 
-      if (response.redirected) {
-        location.assign(response.url);
-        return;
-      }
-      if (!response.ok) {
-        location.assign(target.href);
+      const nextMain = page.doc.getElementById('panel-main');
+      if (!page.ok || !nextMain || !isPanelUrl(new URL(page.url, location.href))) {
+        location.assign(page.redirected ? page.url : url);
         return;
       }
 
-      const html = await response.text();
-      const doc = new DOMParser().parseFromString(html, 'text/html');
-      const nextMain = doc.getElementById('panel-main');
-      if (!nextMain) {
-        location.assign(target.href);
-        return;
+      await nav.loadStyles(page.doc);
+      if (id !== sequence) return;
+
+      nav.progress(false);
+      nav.syncDocument(page.doc);
+      if (push) {
+        nav.push(page.url);
+        currentIndex = nav.historyIndex();
       }
 
-      const elapsed = Date.now() - started;
-      if (elapsed < 320) await wait(320 - elapsed);
-
-      document.title = doc.title;
-      main.replaceChildren(...nextMain.childNodes);
-      main.removeAttribute('aria-busy');
-      if (push) history.pushState({ panel: true }, '', target.href);
-      setActive(target.href);
-      window.scrollTo(0, 0);
-      document.dispatchEvent(new CustomEvent('panel:navigated', { detail: { url: target.href } }));
-    } catch (error) {
-      if (error.name === 'AbortError') return;
-      location.assign(target.href);
-    } finally {
-      navigating = false;
+      nav.slide(main, () => {
+        main.replaceChildren(...nextMain.childNodes);
+        setActive(page.url);
+        document.dispatchEvent(new CustomEvent('panel:navigated', { detail: { url: page.url } }));
+        return main;
+      }, direction, scroll);
+    } catch (_) {
+      if (id === sequence) location.assign(url);
     }
   }
 
-  document.addEventListener('click', event => {
-    const link = event.target.closest('a[href]');
-    if (!link || event.defaultPrevented || event.button !== 0) return;
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    if (![...menuLinks()].includes(link) || !isPanelMenuLink(link)) return;
+  document.addEventListener('DOMContentLoaded', () => {
+    currentIndex = nav.historyIndex();
+  });
 
+  document.addEventListener('click', event => {
+    const link = event.target.closest('.panel-shell a[href]');
+    if (!nav.eligible(event, link)) return;
     const url = new URL(link.href, location.href);
+    if (!isPanelUrl(url)) return;
+    if (url.hash && url.pathname === location.pathname && url.search === location.search) return;
+
     event.preventDefault();
     if (url.pathname === location.pathname && url.search === location.search) {
       closeMenu();
       return;
     }
-    load(url.href);
+
+    nav.saveScroll();
+    const from = order(location.href);
+    const to = order(url.href);
+    const direction = from >= 0 && to >= 0 && to < from ? 'back' : 'forward';
+    load(url.href, { direction });
   });
 
-  window.addEventListener('popstate', () => {
-    if (!location.pathname.startsWith('/panel')) return;
-    load(location.href, { push: false });
+  const prefetch = event => {
+    const link = event.target.closest?.('.panel-shell a[href]');
+    if (!link || link.target === '_blank' || link.hasAttribute('download')) return;
+    const url = new URL(link.href, location.href);
+    if (!isPanelUrl(url)) return;
+    if (url.pathname === location.pathname && url.search === location.search) return;
+    nav.fetchPage(url.href, { prefetch: true, panel: true }).catch(() => {});
+  };
+  document.addEventListener('pointerdown', prefetch, { passive: true });
+  document.addEventListener('mouseover', event => {
+    const link = event.target.closest?.('.panel-shell a[href]');
+    if (link && !link.contains(event.relatedTarget)) prefetch(event);
+  }, { passive: true });
+
+  window.addEventListener('popstate', event => {
+    if (!isPanelUrl(new URL(location.href))) {
+      location.reload();
+      return;
+    }
+    const index = Number.isInteger(event.state?.mbIndex) ? event.state.mbIndex : currentIndex - 1;
+    const direction = index < currentIndex ? 'back' : 'forward';
+    currentIndex = index;
+    load(location.href, { push: false, direction, scroll: Number(event.state?.scroll) || 0 });
   });
+
+  document.addEventListener('submit', () => nav.clear(), true);
 })();

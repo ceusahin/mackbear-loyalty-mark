@@ -12,6 +12,7 @@ use App\Support\AccountInput;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cookie;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\Rules\Password;
@@ -155,18 +156,23 @@ class AuthController extends Controller
             'pwa' => ['nullable', 'boolean'],
         ]);
 
-        $user = new User;
-        $user->fill([
-            'name' => $data['first_name'].' '.$data['last_name'],
-            'first_name' => $data['first_name'],
-            'last_name' => $data['last_name'],
-            'username' => $data['username'],
-            'email' => $data['email'] ?? null,
-            'password' => $data['password'],
-        ]);
-        $user->role = 'customer';
-        $user->privacy_accepted_at = now();
-        $user->save();
+        $user = DB::transaction(function () use ($data): User {
+            $user = new User;
+            $user->fill([
+                'name' => $data['first_name'].' '.$data['last_name'],
+                'first_name' => $data['first_name'],
+                'last_name' => $data['last_name'],
+                'username' => $data['username'],
+                'email' => $data['email'] ?? null,
+                'password' => $data['password'],
+            ]);
+            $user->role = 'customer';
+            $user->privacy_accepted_at = now();
+            $user->save();
+            app(LoyaltyService::class)->grantStartingStamps($user);
+
+            return $user->fresh();
+        });
 
         $contextBranch = self::contextBranch($request);
         if ($contextBranch) {

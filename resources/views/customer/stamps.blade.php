@@ -37,7 +37,7 @@
 <section class="loyalty-card" aria-labelledby="card-title">
     <div class="loyalty-top">
         <div>
-            <span class="card-kicker" id="card-branch">{{ $initial['branch_name'] ? mb_strtoupper($initial['branch_name'], 'UTF-8').' ŞUBESİ' : 'DİJİTAL SADAKAT KARTI' }}</span>
+            <span class="card-kicker">MACKBEAR CLUB · TÜM ŞUBELER</span>
             <h2 id="card-title">Kahve kartım</h2>
         </div>
         <img src="{{ asset('assets/brand/mackbear-round.png') }}?v=3" alt="" class="card-bear">
@@ -104,7 +104,7 @@
 </section>
 
 <section class="customer-section">
-    <div class="section-heading"><h2>Şubelerimiz</h2><span class="muted small">Her şubenin damga kartı ayrıdır</span></div>
+    <div class="section-heading"><h2>Şubelerimiz</h2><span class="muted small">Tek kart tüm şubelerde geçerli</span></div>
     <div class="customer-branches">
         @foreach ($branches as $b)
             <button type="button" class="surface customer-branch" data-branch-dialog="branch-dialog-{{ $b->id }}" aria-haspopup="dialog" aria-controls="branch-dialog-{{ $b->id }}">

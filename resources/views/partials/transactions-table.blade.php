@@ -12,7 +12,7 @@
             <td class="nowrap">{{ $t->created_at->format('d.m.Y H:i') }}</td>
             @if(auth()->user()->isAdmin())
             <td>
-                @if($t->type !== 'reversal' && ! $t->reversal)
+                @if($t->type !== 'reversal' && $t->type !== 'starting' && ! $t->reversal)
                 <details class="row-details">
                     <summary class="text-button">Geri al</summary>
                     <form method="POST" action="{{ route('panel.reverse', $t->id) }}" class="inline-form">

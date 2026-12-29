@@ -21,7 +21,7 @@
     <link rel="icon" type="image/png" href="{{ asset('assets/brand/favicon.png') }}?v=2">
     <link rel="apple-touch-icon" href="{{ asset('assets/brand/apple-touch-icon.png') }}?v=2">
     <link rel="stylesheet" href="{{ asset('assets/css/fonts.css') }}">
-    <link rel="stylesheet" href="{{ asset('assets/css/app.css') }}?v=29">
+    <link rel="stylesheet" href="{{ asset('assets/css/app.css') }}?v=31">
     @stack('head')
 </head>
 <body class="@yield('body')">
@@ -55,7 +55,7 @@
         ]) }};
     </script>
     <script src="{{ asset('assets/js/app.js') }}?v=4" defer></script>
-    <script src="{{ asset('assets/js/page-transition.js') }}?v=2" defer></script>
+    <script src="{{ asset('assets/js/page-transition.js') }}?v=4" defer></script>
     @stack('scripts')
 </body>
 </html>

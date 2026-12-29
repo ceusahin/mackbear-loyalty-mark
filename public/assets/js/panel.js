@@ -144,9 +144,12 @@ document.addEventListener('DOMContentLoaded', () => {
     // Avoid interrupting an administrator who is entering a correction.
     if (document.querySelector('.row-details[open]')) return;
     try {
-      const response = await fetch(location.href, { credentials: 'same-origin', cache: 'no-store' });
+      const requestedUrl = location.href;
+      window.MackbearNavigation?.clear();
+      const response = await fetch(requestedUrl, { credentials: 'same-origin', cache: 'no-store' });
       if (!response.ok || response.redirected) return;
       const html = await response.text();
+      if (location.href !== requestedUrl) return;
       const doc = new DOMParser().parseFromString(html, 'text/html');
       const fresh = doc.getElementById('panel-main');
       const current = document.getElementById('panel-main');

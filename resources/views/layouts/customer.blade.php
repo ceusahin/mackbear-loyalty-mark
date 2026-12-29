@@ -3,7 +3,7 @@
 @section('content')
 <div class="customer-shell">
     <header class="customer-header">
-        <a href="{{ route('customer.stamps') }}" aria-label="Mackbear ana sayfa"><img src="{{ asset('assets/brand/mackbear-wordmark.png') }}?v=2" alt="Mackbear Coffee Co."></a>
+        <a href="{{ route('customer.stamps') }}" aria-label="Mackbear ana sayfa"><img src="{{ asset('assets/brand/mackbear-wordmark.svg') }}?v=1" alt="Mackbear Coffee Co." width="426" height="85"></a>
     </header>
     <main class="customer-main">
         @include('partials.alerts')
@@ -66,7 +66,7 @@
 @endsection
 
 @push('scripts')
-<script>
+<script id="customer-config">
 window.CustomerConfig = {{ \Illuminate\Support\Js::from([
     'state' => route('customer.state'),
     'scan' => route('customer.scan'),
@@ -76,5 +76,10 @@ window.CustomerConfig = {{ \Illuminate\Support\Js::from([
     'initial' => $initial ?? null,
 ]) }};
 </script>
-<script src="{{ asset('assets/js/customer.js') }}?v=11" defer></script>
+<script src="{{ asset('assets/js/customer.js') }}?v=12" defer></script>
+<script src="{{ asset('assets/js/profile.js') }}?v=2" defer></script>
+@endpush
+
+@push('head')
+<link rel="stylesheet" href="{{ asset('assets/css/profile.css') }}?v=2">
 @endpush

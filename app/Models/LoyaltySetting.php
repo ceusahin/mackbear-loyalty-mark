@@ -8,6 +8,24 @@ class LoyaltySetting extends Model
 {
     protected $guarded = ['id'];
 
+    protected $fillable = [
+        'stamp_goal',
+        'starting_stamps',
+        'reward_name',
+        'request_ttl_minutes',
+        'cooldown_seconds',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'stamp_goal' => 'integer',
+            'starting_stamps' => 'integer',
+            'request_ttl_minutes' => 'integer',
+            'cooldown_seconds' => 'integer',
+        ];
+    }
+
     public static function current(): self
     {
         return static::findOrFail(1);

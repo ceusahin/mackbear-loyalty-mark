@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Branch;
 use App\Models\BranchStamp;
 use App\Models\LoyaltyRequest;
+use App\Models\LoyaltySetting;
 use App\Models\LoyaltyTransaction;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
@@ -132,6 +133,8 @@ class LoyaltyTest extends TestCase
             ->assertJsonPath('stamps', 1)
             ->assertJsonPath('request.status', 'approved');
         $this->scan($this->serdivan)->assertStatus(422);
+        $this->scan($this->cark)->assertStatus(422);
+        $this->travel(61)->seconds();
         $this->scan($this->cark)->assertOk();
     }
 
@@ -144,10 +147,17 @@ class LoyaltyTest extends TestCase
         $id = $this->scan($this->serdivan, 'reward')->assertOk()->json('request.id');
         $this->login($this->cashier);
         $this->postJson("/api/panel/requests/$id", ['decision' => 'approve'])->assertOk();
-        $this->assertSame(0, $this->customer->fresh()->stamps);
+        $this->assertSame(2, $this->customer->fresh()->stamps);
+        $this->assertDatabaseHas('loyalty_transactions', [
+            'user_id' => $this->customer->id,
+            'type' => 'starting',
+            'amount' => 2,
+            'balance_after' => 2,
+            'description' => 'Ödül sonrası 2 başlangıç damgası',
+        ]);
 
         $this->login($this->admin);
-        $transaction = LoyaltyTransaction::firstOrFail();
+        $transaction = LoyaltyTransaction::where('type', 'reward')->firstOrFail();
         $this->post("/panel/islemler/{$transaction->id}/geri-al", ['reason' => 'Yanlış işlem'])->assertRedirect();
         $this->assertSame(10, $this->customer->fresh()->stamps);
 
@@ -315,18 +325,25 @@ class LoyaltyTest extends TestCase
         $this->assertSame($this->cark->id, $loyalty->branch_id);
         $this->assertSame('pending', $loyalty->status);
         $this->assertSame('stamp', $loyalty->type);
-        $this->assertSame(0, $user->fresh()->stamps);
+        $this->assertSame(2, $user->fresh()->stamps);
+        $this->assertDatabaseHas('loyalty_transactions', [
+            'user_id' => $user->id,
+            'type' => 'starting',
+            'amount' => 2,
+            'balance_after' => 2,
+        ]);
 
         $this->get('/damgalarim')->assertOk();
         $this->getJson('/api/customer/state')->assertOk()
             ->assertJsonPath('request.id', $loyalty->id)
-            ->assertJsonPath('request.status', 'pending');
+            ->assertJsonPath('request.status', 'pending')
+            ->assertJsonPath('stamps', 2);
         $this->assertDatabaseCount('loyalty_requests', 1);
 
         $this->login($this->otherCashier);
         $this->getJson('/api/panel/pending')->assertOk()->assertJsonCount(1, 'requests');
         $this->postJson("/api/panel/requests/{$loyalty->id}", ['decision' => 'approve'])->assertOk();
-        $this->assertSame(1, $user->fresh()->stamps);
+        $this->assertSame(3, $user->fresh()->stamps);
     }
 
     public function test_registration_without_new_qr_scan_does_not_send_stamp_request(): void
@@ -335,8 +352,89 @@ class LoyaltyTest extends TestCase
             ->post('/kayit', $this->registrationData('dogrudan'))
             ->assertRedirect('/damgalarim');
 
-        $this->assertDatabaseHas('users', ['username' => 'dogrudan']);
+        $this->assertDatabaseHas('users', ['username' => 'dogrudan', 'stamps' => 2]);
         $this->assertDatabaseCount('loyalty_requests', 0);
+    }
+
+    public function test_new_accounts_receive_the_configured_starting_stamps(): void
+    {
+        $this->assertSame(2, (int) LoyaltySetting::current()->starting_stamps);
+
+        $this->post('/kayit', $this->registrationData('baslangic'))->assertRedirect('/damgalarim');
+        $user = User::where('username', 'baslangic')->firstOrFail();
+        $this->assertSame(2, $user->stamps);
+        $this->assertDatabaseHas('loyalty_transactions', [
+            'user_id' => $user->id,
+            'type' => 'starting',
+            'amount' => 2,
+            'balance_after' => 2,
+            'description' => '2 başlangıç damgası',
+        ]);
+        $this->get('/damgalarim')->assertOk()
+            ->assertSee('2 başlangıç damgası')
+            ->assertViewHas('initial', fn ($initial) => $initial['stamps'] === 2 && $initial['total_stamps'] === 2);
+        $this->get('/damgalarim/gecmis?type=stamp')->assertOk()->assertSee('2 başlangıç damgası');
+        $this->scan()->assertOk();
+    }
+
+    public function test_admin_starting_stamp_setting_applies_only_to_new_accounts(): void
+    {
+        $existing = $this->customer->fresh();
+        $this->assertSame(0, $existing->stamps);
+
+        $main = $this->user('ana.yonetici', 'admin');
+        $this->login($main);
+        $this->get('/panel/ayarlar')->assertOk()->assertSee('Başlangıç damgası');
+        $this->post('/panel/ayarlar', [
+            'stamp_goal' => 10,
+            'starting_stamps' => 4,
+            'reward_name' => '1 ücretsiz içecek',
+            'request_ttl_minutes' => 5,
+            'cooldown_seconds' => 60,
+        ])->assertRedirect('/panel/ayarlar')->assertSessionHasNoErrors();
+        $this->assertSame(4, (int) LoyaltySetting::current()->starting_stamps);
+        $this->assertSame(0, $existing->fresh()->stamps);
+
+        $this->post('/cikis');
+        $this->post('/kayit', $this->registrationData('dortdamga'))->assertRedirect('/damgalarim');
+        $this->assertSame(4, User::where('username', 'dortdamga')->firstOrFail()->stamps);
+
+        $this->login($main);
+        $this->post('/panel/ayarlar', [
+            'stamp_goal' => 10,
+            'starting_stamps' => 0,
+            'reward_name' => '1 ücretsiz içecek',
+            'request_ttl_minutes' => 5,
+            'cooldown_seconds' => 60,
+        ])->assertSessionHasNoErrors();
+        $this->post('/cikis');
+        $this->post('/kayit', $this->registrationData('sifirdamga'))->assertRedirect('/damgalarim');
+        $zero = User::where('username', 'sifirdamga')->firstOrFail();
+        $this->assertSame(0, $zero->stamps);
+        $this->assertDatabaseMissing('loyalty_transactions', ['user_id' => $zero->id, 'type' => 'starting']);
+    }
+
+    public function test_starting_stamps_must_stay_below_the_stamp_goal(): void
+    {
+        $main = $this->user('ana.yonetici', 'admin');
+        $this->login($main);
+        $this->from('/panel/ayarlar')->post('/panel/ayarlar', [
+            'stamp_goal' => 10,
+            'starting_stamps' => 10,
+            'reward_name' => '1 ücretsiz içecek',
+            'request_ttl_minutes' => 5,
+            'cooldown_seconds' => 60,
+        ])->assertRedirect('/panel/ayarlar')->assertSessionHasErrors('starting_stamps');
+        $this->assertSame(2, (int) LoyaltySetting::current()->starting_stamps);
+
+        $this->login($this->admin);
+        $this->post('/panel/ayarlar', [
+            'stamp_goal' => 10,
+            'starting_stamps' => 3,
+            'reward_name' => '1 ücretsiz içecek',
+            'request_ttl_minutes' => 5,
+            'cooldown_seconds' => 60,
+        ])->assertForbidden();
     }
 
     public function test_registration_succeeds_if_scanned_branch_becomes_inactive(): void
@@ -348,7 +446,7 @@ class LoyaltyTest extends TestCase
             ->assertRedirect('/damgalarim')
             ->assertSessionHasErrors('loyalty');
 
-        $this->assertDatabaseHas('users', ['username' => 'yenimusteri']);
+        $this->assertDatabaseHas('users', ['username' => 'yenimusteri', 'stamps' => 2]);
         $this->assertDatabaseCount('loyalty_requests', 0);
     }
 
@@ -390,7 +488,7 @@ class LoyaltyTest extends TestCase
     public function test_manual_reward_request_requires_approval_and_is_only_available_in_test_environments(): void
     {
         $this->login($this->customer);
-        $goal = (int) $this->serdivan->loyaltySettings()->stamp_goal;
+        $goal = (int) LoyaltySetting::current()->stamp_goal;
         $this->setStamps($goal - 1);
 
         $this->postJson('/api/customer/test-request', ['branch_id' => $this->serdivan->id, 'type' => 'reward'])
@@ -411,16 +509,17 @@ class LoyaltyTest extends TestCase
         $id = $this->postJson('/api/customer/test-request', ['branch_id' => $this->serdivan->id, 'type' => 'reward'])
             ->assertOk()->assertJsonPath('request.status', 'pending')
             ->assertJsonPath('request.type', 'reward')->json('request.id');
-        $this->assertSame($goal, BranchStamp::balance($this->customer->id, $this->serdivan->id));
+        $this->assertSame($goal, $this->customer->fresh()->stamps);
 
         $this->login($this->cashier);
         $this->postJson("/api/panel/requests/$id", ['decision' => 'approve'])->assertOk();
-        $this->assertSame(0, BranchStamp::balance($this->customer->id, $this->serdivan->id));
+        $this->assertSame(2, $this->customer->fresh()->stamps);
         $this->assertDatabaseHas('loyalty_transactions', [
             'user_id' => $this->customer->id,
             'branch_id' => $this->serdivan->id,
             'type' => 'reward',
             'amount' => -$goal,
+            'balance_after' => 0,
         ]);
     }
 

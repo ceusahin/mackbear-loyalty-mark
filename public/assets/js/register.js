@@ -13,7 +13,10 @@ function initRegistration() {
   let current = Math.min(steps.length - 1, Math.max(0, Number(form.dataset.initialStep) || 0));
 
   function updateHeight() {
-    viewport.style.height = steps[current].getBoundingClientRect().height + 'px';
+    const style = getComputedStyle(viewport);
+    const padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0)
+      + (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.borderBottomWidth) || 0);
+    viewport.style.height = Math.ceil(steps[current].getBoundingClientRect().height + padding) + 'px';
   }
 
   function render(focus = false) {

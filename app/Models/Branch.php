@@ -18,17 +18,6 @@ class Branch extends Model
         ];
     }
 
-    public function loyaltySettings(?LoyaltySetting $defaults = null): LoyaltySetting
-    {
-        $defaults ??= LoyaltySetting::current();
-        $settings = $defaults->replicate();
-        foreach (['stamp_goal', 'reward_name', 'request_ttl_minutes', 'cooldown_seconds'] as $field) {
-            $settings->{$field} = $this->{$field} ?? $defaults->{$field};
-        }
-
-        return $settings;
-    }
-
     public function qrUrl(): string
     {
         return route('branch.qr', ['token' => $this->qr_token]);

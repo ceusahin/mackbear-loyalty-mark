@@ -8,6 +8,9 @@ class LoyaltyTransaction extends Model
 {
     protected $guarded = ['id'];
 
+    /** @var list<string> */
+    public const STAMP_TYPES = ['stamp', 'starting'];
+
     public function customer()
     {
         return $this->belongsTo(User::class, 'user_id');

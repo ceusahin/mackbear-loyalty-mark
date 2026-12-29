@@ -99,7 +99,7 @@ class CustomerProfileTest extends TestCase
             'username' => 'denize',
         ]);
         $infoResponse->assertOk()->assertSee('aria-invalid="true"', false);
-        $this->assertSame(['profile-info' => true, 'profile-default-branch' => false, 'profile-password' => false], $this->editorStates($infoResponse->getContent()));
+        $this->assertSame(['profile-info' => true, 'profile-password' => false], $this->editorStates($infoResponse->getContent()));
 
         $passwordResponse = $this->from('/profil')->followingRedirects()->post('/profil/sifre', [
             'current_password' => 'incorrect',
@@ -107,39 +107,29 @@ class CustomerProfileTest extends TestCase
             'password_confirmation' => 'NewPassword123!',
         ]);
         $passwordResponse->assertOk()->assertSee('Mevcut şifreniz hatalı.');
-        $this->assertSame(['profile-info' => false, 'profile-default-branch' => false, 'profile-password' => true], $this->editorStates($passwordResponse->getContent()));
+        $this->assertSame(['profile-info' => false, 'profile-password' => true], $this->editorStates($passwordResponse->getContent()));
 
         $this->assertSame('Deniz', $customer->fresh()->first_name);
     }
 
-    public function test_customer_default_branch_controls_the_home_screen(): void
+    public function test_customer_profile_and_home_use_one_shared_card(): void
     {
         $this->seed(DatabaseSeeder::class);
         $serdivan = Branch::where('slug', 'serdivan')->firstOrFail();
         $cark = Branch::where('slug', 'cark')->firstOrFail();
         $customer = $this->customer('denize');
+        $customer->stamps = 4;
+        $customer->save();
         $this->login($customer);
 
-        $this->get('/profil')->assertOk()->assertSee('Varsayılan şube');
-        $this->post('/profil/varsayilan-sube', ['default_branch_id' => $cark->id])
-            ->assertRedirect('/profil')->assertSessionHasNoErrors();
-        $this->assertSame($cark->id, (int) $customer->fresh()->default_branch_id);
-
-        $this->withSession(['branch_id' => $serdivan->id]);
-        $this->get('/damgalarim')->assertOk()
-            ->assertViewHas('initial', fn ($initial) => $initial['branch_id'] === $cark->id)
-            ->assertDontSee('customer-card-switcher', false);
-        $this->getJson('/api/customer/state')->assertOk()->assertJsonPath('branch_id', $cark->id);
-
-        $this->post('/profil/varsayilan-sube', ['default_branch_id' => 99999])->assertSessionHasErrors('default_branch_id');
-        $serdivan->update(['is_active' => false]);
-        $this->post('/profil/varsayilan-sube', ['default_branch_id' => $serdivan->id])->assertSessionHasErrors('default_branch_id');
-        $this->assertSame($cark->id, (int) $customer->fresh()->default_branch_id);
-
-        $this->post('/cikis');
-        $this->login($customer);
-        $this->get('/damgalarim')->assertOk()
-            ->assertViewHas('initial', fn ($initial) => $initial['branch_id'] === $cark->id);
+        $this->get('/profil')->assertOk()->assertDontSee('Varsayılan şube');
+        foreach ([$serdivan, $cark] as $branch) {
+            $this->withSession(['branch_id' => $branch->id]);
+            $this->get('/damgalarim')->assertOk()
+                ->assertViewHas('initial', fn ($initial) => $initial['stamps'] === 4)
+                ->assertSee('MACKBEAR CLUB · TÜM ŞUBELER');
+            $this->getJson('/api/customer/state')->assertOk()->assertJsonPath('stamps', 4);
+        }
     }
 
     public function test_pages_opened_from_profile_return_to_profile(): void
@@ -224,16 +214,16 @@ class CustomerProfileTest extends TestCase
             ->assertSee('İşlem sonrası bakiye: 3 damga')
             ->assertDontSee('Gecerli odul')
             ->assertDontSee('Geri alinan damga')
-            ->assertDontSee('Cark damgasi')
+            ->assertSee('Cark damgasi')
             ->assertDontSee('Baska musteri damgasi')
-            ->assertViewHas('transactions', fn ($transactions) => $transactions->count() === 1);
+            ->assertViewHas('transactions', fn ($transactions) => $transactions->count() === 2);
 
         $this->get($rewardUrl)->assertOk()
             ->assertSee('Gecerli odul')
             ->assertDontSee('Gecerli damga')
-            ->assertDontSee('Cark odulu')
+            ->assertSee('Cark odulu')
             ->assertDontSee('Baska musteri odulu')
-            ->assertViewHas('transactions', fn ($transactions) => $transactions->count() === 1);
+            ->assertViewHas('transactions', fn ($transactions) => $transactions->count() === 2);
 
         $this->getJson('/damgalarim/gecmis?type=adjustment')->assertUnprocessable();
     }
@@ -273,10 +263,11 @@ class CustomerProfileTest extends TestCase
             'description' => 'Baska musterinin hareketi',
         ]);
 
-        $expected = ['Hareket kaydi 21', 'Hareket kaydi 20', 'Hareket kaydi 19'];
+        $expected = ['Hareket kaydi 22', 'Hareket kaydi 21', 'Hareket kaydi 20'];
         $home = $this->get('/damgalarim')->assertOk()
             ->assertSee(route('customer.history'))
             ->assertSeeInOrder($expected)
+            ->assertDontSee('Hareket kaydi 19')
             ->assertDontSee('Hareket kaydi 18')
             ->assertDontSee('Baska musterinin hareketi');
         $this->assertSame($expected, array_column($home->viewData('initial')['transactions'], 'description'));

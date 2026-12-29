@@ -7,7 +7,7 @@
     </div>
 
     <div class="stats-grid admin-stats">
-        <div class="stat-card"><div><span>Ödüle hazır</span><x-icon name="gift" /></div><strong>{{ $insights['ready_for_reward'] }}</strong><small>{{ $insights['is_global'] ? 'Şubesinin damga hedefini tamamlayanlar' : $insights['stamp_goal'].' damgayı tamamlayanlar' }}</small></div>
+        <div class="stat-card"><div><span>Ödüle hazır</span><x-icon name="gift" /></div><strong>{{ $insights['ready_for_reward'] }}</strong><small>{{ $insights['stamp_goal'] }} damgayı tamamlayanlar</small></div>
         <div class="stat-card"><div><span>Ödüle yakın</span><x-icon name="card" /></div><strong>{{ $insights['near_reward'] }}</strong><small>Son 2 damgası kalan üyeler</small></div>
         <div class="stat-card"><div><span>Ortalama damga</span><x-icon name="chart" /></div><strong>{{ number_format($insights['avg_stamps'], 1, ',', '.') }}</strong><small>Üye başına mevcut bakiye</small></div>
         <div class="stat-card"><div><span>Bekleyen istek</span><x-icon name="bell" /></div><strong>{{ $insights['pending'] }}</strong><small>Kasa onayı bekleyen işlemler</small></div>

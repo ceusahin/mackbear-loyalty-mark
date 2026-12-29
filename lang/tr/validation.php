@@ -10,6 +10,12 @@ return [
     'exists' => 'Seçilen :attribute geçersiz.',
     'in' => 'Seçilen :attribute geçersiz.',
     'integer' => ':attribute bir tam sayı olmalıdır.',
+    'lt' => [
+        'numeric' => ':attribute, :value değerinden küçük olmalıdır.',
+        'string' => ':attribute, :value değerinden küçük olmalıdır.',
+        'array' => ':attribute, :value öğeden az olmalıdır.',
+        'file' => ':attribute, :value kilobayttan küçük olmalıdır.',
+    ],
     'max' => [
         'numeric' => ':attribute en fazla :max olabilir.',
         'string' => ':attribute en fazla :max karakter olabilir.',
@@ -43,6 +49,7 @@ return [
         'branch_id' => 'Şube',
         'reason' => 'Açıklama',
         'stamp_goal' => 'Damga hedefi',
+        'starting_stamps' => 'Başlangıç damgası',
         'reward_name' => 'Ödül adı',
         'request_ttl_minutes' => 'Geçerlilik süresi',
         'cooldown_seconds' => 'Bekleme süresi',

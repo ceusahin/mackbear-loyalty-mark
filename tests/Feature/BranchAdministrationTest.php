@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\BranchStamp;
 use App\Models\LoyaltySetting;
@@ -77,6 +78,7 @@ class BranchAdministrationTest extends TestCase
         return [
             'branch_id' => $branchId,
             'stamp_goal' => $goal,
+            'starting_stamps' => 2,
             'reward_name' => 'Odul '.$goal,
             'request_ttl_minutes' => 5,
             'cooldown_seconds' => 0,
@@ -186,47 +188,87 @@ class BranchAdministrationTest extends TestCase
         $this->assertTrue($this->main->fresh()->isMainAdmin());
     }
 
-    public function test_loyalty_settings_are_independent_per_branch_and_main_admin_can_apply_to_all(): void
+    public function test_customers_share_one_card_across_branches_and_approvals_go_to_the_scanned_branch(): void
     {
         $this->loginAs($this->serdivanAdmin);
-        $this->post('/panel/ayarlar', $this->settings(6, $this->serdivan->id))->assertSessionHasNoErrors();
-        $this->post('/panel/ayarlar', $this->settings(7, $this->cark->id))->assertForbidden();
-        $this->post('/panel/ayarlar', array_merge($this->settings(7), ['apply_to_all' => 1]))->assertForbidden();
-
-        $this->assertSame(6, (int) $this->serdivan->fresh()->loyaltySettings()->stamp_goal);
-        $this->assertSame(10, (int) $this->cark->fresh()->loyaltySettings()->stamp_goal);
-
-        $this->loginAs($this->carkAdmin);
-        $this->get('/panel/ayarlar')->assertOk()->assertDontSee('Serdivan şubesi için');
+        $this->post('/panel/ayarlar', $this->settings(6, $this->serdivan->id))->assertForbidden();
+        $this->get('/panel/ayarlar')->assertOk()->assertSee('Ortak damga ve ödül kuralları');
 
         $this->loginAs($this->main);
-        $this->post('/panel/ayarlar', $this->settings(8, $this->cark->id))->assertSessionHasNoErrors();
-        $this->assertSame(8, (int) $this->cark->fresh()->loyaltySettings()->stamp_goal);
-        $this->assertSame(6, (int) $this->serdivan->fresh()->loyaltySettings()->stamp_goal);
+        $this->get('/panel/ayarlar')->assertOk()->assertSee('Başlangıç damgası');
+        $this->post('/panel/ayarlar', $this->settings(8))->assertSessionHasNoErrors();
+        $this->assertSame(2, (int) LoyaltySetting::current()->starting_stamps);
 
         $customer = $this->user('musteri', 'customer');
+        $serdivanCashier = $this->user('serdivankasa', 'cashier', $this->serdivan->id);
+        $carkCashier = $this->user('carkkasa', 'cashier', $this->cark->id);
         $this->card($customer, $this->serdivan, 6);
-        $this->card($customer, $this->cark, 2);
+        $this->card($customer, $this->cark, 1);
 
         $this->loginAs($customer);
-        $this->post('/profil/varsayilan-sube', ['default_branch_id' => $this->serdivan->id])->assertSessionHasNoErrors();
-        $this->get('/damgalarim')->assertOk()
-            ->assertViewHas('initial', fn ($initial) => $initial['stamps'] === 6 && $initial['goal'] === 6);
-        $this->post('/profil/varsayilan-sube', ['default_branch_id' => $this->cark->id])->assertSessionHasNoErrors();
-        $this->get('/damgalarim')->assertOk()
-            ->assertViewHas('initial', fn ($initial) => $initial['stamps'] === 2 && $initial['goal'] === 8);
+        $id = $this->postJson('/api/customer/scan', ['qr' => $this->cark->qrUrl(), 'type' => 'stamp'])
+            ->assertOk()->assertJsonPath('request.stamps', 7)->json('request.id');
 
-        $this->postJson('/api/customer/scan', ['qr' => $this->cark->qrUrl(), 'type' => 'reward'])->assertStatus(422);
-        $id = $this->postJson('/api/customer/scan', ['qr' => $this->serdivan->qrUrl(), 'type' => 'reward'])->assertOk()->json('request.id');
-        $this->loginAs($this->main);
+        $this->loginAs($serdivanCashier);
+        $this->getJson('/api/panel/pending')->assertOk()->assertJsonCount(0, 'requests');
+        $this->postJson("/api/panel/requests/$id", ['decision' => 'approve'])->assertForbidden();
+
+        $this->loginAs($carkCashier);
+        $this->getJson('/api/panel/pending')->assertOk()->assertJsonCount(1, 'requests')
+            ->assertJsonPath('requests.0.id', $id);
         $this->postJson("/api/panel/requests/$id", ['decision' => 'approve'])->assertOk();
-        $this->assertSame(0, BranchStamp::balance($customer->id, $this->serdivan->id));
-        $this->assertSame(2, BranchStamp::balance($customer->id, $this->cark->id));
 
-        $this->post('/panel/ayarlar', array_merge($this->settings(12), ['apply_to_all' => 1]))->assertSessionHasNoErrors();
+        $this->loginAs($customer);
+        $this->withSession(['branch_id' => $this->serdivan->id]);
+        $this->get('/damgalarim')->assertOk()
+            ->assertViewHas('initial', fn ($initial) => $initial['stamps'] === 8 && $initial['goal'] === 8);
+        $this->postJson('/api/customer/scan', ['qr' => $this->serdivan->qrUrl(), 'type' => 'stamp'])->assertStatus(422);
+        $reward = $this->postJson('/api/customer/scan', ['qr' => $this->serdivan->qrUrl(), 'type' => 'reward'])
+            ->assertOk()->json('request.id');
+
+        $this->loginAs($carkCashier);
+        $this->getJson('/api/panel/pending')->assertOk()->assertJsonCount(0, 'requests');
+        $this->postJson("/api/panel/requests/$reward", ['decision' => 'approve'])->assertForbidden();
+
+        $this->loginAs($serdivanCashier);
+        $this->getJson('/api/panel/pending')->assertOk()->assertJsonCount(1, 'requests')
+            ->assertJsonPath('requests.0.id', $reward);
+        $this->postJson("/api/panel/requests/$reward", ['decision' => 'approve'])->assertOk();
+        $this->assertSame(2, $customer->fresh()->stamps);
+        $this->assertDatabaseHas('loyalty_transactions', ['loyalty_request_id' => $id, 'branch_id' => $this->cark->id, 'balance_after' => 8]);
+        $this->assertDatabaseHas('loyalty_transactions', ['loyalty_request_id' => $reward, 'branch_id' => $this->serdivan->id, 'balance_after' => 0]);
+        $this->assertDatabaseHas('loyalty_transactions', ['user_id' => $customer->id, 'type' => 'starting', 'amount' => 2, 'balance_after' => 2]);
+
+        $this->loginAs($this->main);
+        $this->post('/panel/ayarlar', $this->settings(12))->assertSessionHasNoErrors();
         $this->assertSame(12, (int) LoyaltySetting::current()->stamp_goal);
-        $this->assertSame(12, (int) $this->serdivan->fresh()->loyaltySettings()->stamp_goal);
-        $this->assertSame(12, (int) $this->cark->fresh()->loyaltySettings()->stamp_goal);
+    }
+
+    public function test_migration_combines_existing_branch_stamps_and_preserves_configured_rules(): void
+    {
+        $customer = $this->user('musteri', 'customer');
+        $this->card($customer, $this->serdivan, 6);
+        $this->card($customer, $this->cark, 7);
+        $customer->stamps = 0;
+        $customer->save();
+
+        $this->serdivan->update(['stamp_goal' => 8, 'reward_name' => 'Ortak odul', 'cooldown_seconds' => 0]);
+        AuditLog::record($this->main, 'settings.save', 'Ayarlar', $this->serdivan->id);
+
+        $migration = require database_path('migrations/2026_12_28_160559_unify_loyalty_cards_across_branches.php');
+        $migration->up();
+
+        $this->assertSame(13, $customer->fresh()->stamps);
+        $this->assertSame(8, (int) LoyaltySetting::current()->stamp_goal);
+        $this->assertSame('Ortak odul', LoyaltySetting::current()->reward_name);
+        $this->assertSame(0, (int) LoyaltySetting::current()->cooldown_seconds);
+        $this->assertNull($this->serdivan->fresh()->stamp_goal);
+
+        $this->loginAs($customer);
+        $id = $this->postJson('/api/customer/scan', ['qr' => $this->cark->qrUrl(), 'type' => 'reward'])->assertOk()->json('request.id');
+        $this->loginAs($this->carkAdmin);
+        $this->postJson("/api/panel/requests/$id", ['decision' => 'approve'])->assertOk();
+        $this->assertSame(7, $customer->fresh()->stamps);
     }
 
     public function test_cashier_sees_only_stamp_and_reward_transactions_from_their_branch(): void
@@ -280,10 +322,8 @@ class BranchAdministrationTest extends TestCase
         $url = '/panel/musteriler/'.$customer->id.'/damga';
 
         $this->loginAs($this->serdivanAdmin);
-        $this->post($url, ['branch_id' => $this->serdivan->id, 'stamps' => 4, 'current_stamps' => 3, 'reason' => 'Eksik damga'])
+        $this->post($url, ['branch_id' => $this->serdivan->id, 'stamps' => 9, 'current_stamps' => 8, 'reason' => 'Eksik damga'])
             ->assertSessionHasNoErrors();
-        $this->assertSame(4, BranchStamp::balance($customer->id, $this->serdivan->id));
-        $this->assertSame(5, BranchStamp::balance($customer->id, $this->cark->id));
         $this->assertSame(9, $customer->fresh()->stamps);
         $this->assertDatabaseHas('loyalty_transactions', [
             'user_id' => $customer->id,
@@ -291,7 +331,7 @@ class BranchAdministrationTest extends TestCase
             'actor_id' => $this->serdivanAdmin->id,
             'type' => 'adjustment',
             'amount' => 1,
-            'balance_after' => 4,
+            'balance_after' => 9,
         ]);
 
         $this->post($url, ['branch_id' => $this->cark->id, 'stamps' => 1, 'reason' => 'Yetkisiz'])->assertForbidden();
@@ -306,7 +346,7 @@ class BranchAdministrationTest extends TestCase
 
         $this->post('/panel/musteriler/ekle', ['username' => 'digermusteri'])->assertSessionHasNoErrors();
         $this->post('/panel/musteriler/'.$other->id.'/damga', ['stamps' => 2, 'reason' => 'Kaydedilmeyen damga'])->assertSessionHasNoErrors();
-        $this->assertSame(2, BranchStamp::balance($other->id, $this->serdivan->id));
+        $this->assertSame(2, $other->fresh()->stamps);
 
         $cashier = $this->user('kasiyer', 'cashier', $this->serdivan->id);
         $this->loginAs($cashier);
@@ -314,8 +354,7 @@ class BranchAdministrationTest extends TestCase
 
         $this->loginAs($this->main);
         $this->post($url, ['branch_id' => $this->cark->id, 'stamps' => 0, 'reason' => 'Hatali damga'])->assertSessionHasNoErrors();
-        $this->assertSame(0, BranchStamp::balance($customer->id, $this->cark->id));
-        $this->assertSame(4, $customer->fresh()->stamps);
+        $this->assertSame(0, $customer->fresh()->stamps);
         $this->get('/panel/islemler?type=adjustment')->assertOk()->assertSee('Manuel düzeltme: Hatali damga');
     }
 }

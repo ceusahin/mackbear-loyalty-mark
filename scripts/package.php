@@ -83,7 +83,14 @@ if ($hasProductionEnv) {
 } else {
     $zip->addFromString('storage/install-key.txt', $key);
 }
-$zip->addFromString('.htaccess', "Require all denied\n");
+$zip->addFromString('.htaccess', <<<'HTACCESS'
+# The domain Document Root is public/. Apache on cPanel still reads this parent
+# file, so this directory must stay reachable. Hidden files stay blocked.
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>
+HTACCESS);
+
 $zip->addFromString('KURULUM.md', file_get_contents($root.'/README.md'));
 $zip->close();
 
